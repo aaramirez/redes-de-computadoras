@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>QUIC y HTTP por debajo · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="quic-y-http-por-debajo">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 10 DE 14</span><h1>QUIC y HTTP por debajo: del bloqueo en la cabeza de la fila al transporte cifrado</h1><p class="lede">Una página web son decenas de recursos, y cada recurso es una solicitud que viaja por una conexión. Cómo se reparten esas solicitudes entre las conexiones, y qué hace el transporte cuando se pierde un paquete, explica por qué HTTP pasó por tres versiones y por qué la tercera abandonó TCP. Este capítulo mira HTTP desde abajo: el saludo, los flujos, la pérdida y la cifra de viajes de ida y vuelta que separa a TCP más TLS de QUIC.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>HTTP visto desde el transporte: conexiones, persistencia y <i>pipelining</i> (los métodos, las cabeceras y la caché están en Backend y APIs)</h2><div class="prose"><p>Del protocolo HTTP (<i>Hypertext Transfer Protocol</i>) interesa aquí una sola cosa: <b>cuántas conexiones usa y qué le pide a cada una</b>. Los métodos, los códigos de estado, las cabeceras y la caché están en <a href="https://aaramirez.github.io/backend/temario.html" target="_blank" rel="noopener">Backend y APIs</a>. Para el transporte, HTTP es un cliente que envía solicitudes pequeñas y recibe respuestas de tamaños muy distintos, casi siempre sobre una conexión TCP (<i>Transmission Control Protocol</i>) del capítulo 8, cifrada con TLS (<i>Transport Layer Security</i>).</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en una ventanilla de una sola caja registradora. Con HTTP/1.0 cada cliente entra, paga, y sale; para el siguiente producto vuelve a hacer la fila desde la puerta. Con la <b>conexión persistente</b> el cliente se queda frente a la caja y pide un producto tras otro. Con el <i>pipelining</i> pide tres productos seguidos sin esperar, pero la caja debe entregarlos en el orden pedido: si el primero es lento, los otros dos esperan aunque ya estén listos. Los navegadores resolvieron esto abriendo varias cajas a la vez.</p></div><div class="prose"><p>La historia cabe en cuatro líneas:</p><ul><li><b>HTTP/1.0</b> (1996): una conexión TCP por recurso. Cada una paga el saludo de tres vías y el arranque lento del capítulo 9, que empieza con una ventana pequeña.</li><li><b>HTTP/1.1</b> (1997; hoy <a href="https://www.rfc-editor.org/rfc/rfc9112" target="_blank" rel="noopener">RFC 9112</a>): la conexión es <b>persistente</b> por defecto, y se reutiliza para la solicitud siguiente. La respuesta de una solicitud debe terminar antes de que empiece la de la siguiente.</li><li><b><i>Pipelining</b></i> (también en HTTP/1.1): el cliente envía varias solicitudes sin esperar las respuestas, pero estas deben volver <b>en el mismo orden</b>. Si la primera respuesta es lenta, bloquea a las demás: es el <b>bloqueo en la cabeza de la fila</b> (<i>head-of-line blocking</i>, HOL) a nivel de HTTP. Muchos intermediarios lo manejaban mal, y los navegadores lo apagaron.</li><li><b>Seis conexiones por origen</b>: la solución práctica fue abrir varias conexiones TCP al mismo servidor (los navegadores usan unas seis). Eso reparte el bloqueo, pero cada conexión tiene su propio arranque lento y su propio saludo, y un cliente con seis conexiones se lleva seis veces su parte justa de un cuello de botella, como se vio al final del capítulo 9.</li></ul><p>Todo esto cuesta <b>viajes de ida y vuelta</b> (<i>round-trip times</i>, RTT) antes de ver el primer byte de una respuesta. Con TLS 1.2 son cuatro: uno del saludo de TCP, dos del saludo de TLS y uno de la solicitud. TLS 1.3 (<a href="https://www.rfc-editor.org/rfc/rfc8446" target="_blank" rel="noopener">RFC 8446</a>, <a href="https://www.rfc-editor.org/rfc/rfc2018" target="_blank" rel="noopener">2018</a>) baja el saludo de TLS a uno, y quedan tres. Más abajo se comparan con los de QUIC, y el laboratorio de la sección 3 hace la cuenta con tu RTT.</p></div></section>
+<section><h2>HTTP/2: muchos flujos en una conexión y el bloqueo en la cabeza de la fila de TCP</h2><div class="prose"><p>HTTP/2 (<a href="https://www.rfc-editor.org/rfc/rfc7540" target="_blank" rel="noopener">RFC 7540</a> en 2015; hoy <a href="https://www.rfc-editor.org/rfc/rfc9113" target="_blank" rel="noopener">RFC 9113</a>) cambió el formato del mensaje, no su significado. En lugar de texto, envía <b>tramas binarias</b> (<i>frames</i>), cada una marcada con un identificador de <b>flujo</b> (<i>stream</i>). Con eso, una sola conexión TCP lleva muchas solicitudes a la vez, <b>intercaladas</b>: la imagen grande y la hoja de estilos avanzan juntas, y una respuesta lenta no detiene a las demás. Además comprime las cabeceras con HPACK (<a href="https://www.rfc-editor.org/rfc/rfc7541" target="_blank" rel="noopener">RFC 7541</a>), porque en HTTP/1.1 se repetían enteras en cada solicitud.</p><p>HTTP/2 resolvió el bloqueo <b>dentro de HTTP</b>, pero lo dejó intacto <b>debajo</b>. TCP no sabe nada de los flujos: para él hay un único flujo de bytes en orden, y la regla del capítulo 8 es que la aplicación solo recibe bytes en orden. Si se pierde un segmento, <b>todos</b> los segmentos que llegaron después esperan en el búfer del receptor hasta que llegue la retransmisión, aunque pertenezcan a otros flujos.</p></div><figure class="fig fig-comparacion" id="10-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 640" style="min-width:780px" role="img" aria-label="Tres líneas de tiempo con 3 recursos A, B y C de 5 paquetes cada uno sobre una conexión, con RTT 20 ms y el paquete 2 de A perdido. HTTP/1.1 sobre una conexión: A, B y C terminan a los 31 ms. HTTP/2 sobre TCP: los tres terminan a los 33 ms porque todos esperan al paquete perdido. HTTP/3 sobre QUIC: A termina a los 33 ms, B a los 23 y C a los 24, porque la pérdida solo detiene su propio flujo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="q10b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="q10b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="q10b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="q10b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="q10b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="q10b-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA MISMA PÉRDIDA EN TRES PROTOCOLOS (RTT 20 ms, ranura de 1 ms, paquete A2 perdido)</text>
+<text x="20" y="64" class="t t-s t-b" text-anchor="start">HTTP/1.1, una conexión TCP</text>
+<text x="98" y="100" class="t t-s t-b" text-anchor="end">A</text>
+<rect x="303.0" y="84" width="14" height="20" rx="3" class="c-apl"/>
+<rect x="723.0" y="84" width="14" height="20" rx="3" class="c-fis"/>
+<rect x="350.0" y="84" width="380.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="84" width="14" height="20" rx="3" class="c-apl"/>
+<rect x="370.0" y="84" width="360.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="84" width="14" height="20" rx="3" class="c-apl"/>
+<rect x="390.0" y="84" width="340.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="84" width="14" height="20" rx="3" class="c-apl"/>
+<text x="744.0" y="99" class="t t-s t-b" text-anchor="start">31 ms</text>
+<text x="98" y="140" class="t t-s t-b" text-anchor="end">B</text>
+<rect x="410.0" y="124" width="320.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="124" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="430.0" y="124" width="300.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="124" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="450.0" y="124" width="280.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="124" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="470.0" y="124" width="260.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="124" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="490.0" y="124" width="240.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="124" width="14" height="20" rx="3" class="c-tra"/>
+<text x="744.0" y="139" class="t t-s t-b" text-anchor="start">31 ms</text>
+<text x="98" y="180" class="t t-s t-b" text-anchor="end">C</text>
+<rect x="510.0" y="164" width="220.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="164" width="14" height="20" rx="3" class="c-red"/>
+<rect x="530.0" y="164" width="200.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="164" width="14" height="20" rx="3" class="c-red"/>
+<rect x="550.0" y="164" width="180.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="164" width="14" height="20" rx="3" class="c-red"/>
+<rect x="570.0" y="164" width="160.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="164" width="14" height="20" rx="3" class="c-red"/>
+<rect x="590.0" y="164" width="140.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="723.0" y="164" width="14" height="20" rx="3" class="c-red"/>
+<text x="744.0" y="179" class="t t-s t-b" text-anchor="start">31 ms</text>
+<line x1="110" y1="194" x2="830.0" y2="194" class="ln"/>
+<line x1="110.0" y1="194" x2="110.0" y2="199" class="ln"/>
+<text x="110.0" y="211" class="t t-xs t-m" text-anchor="middle">0 ms</text>
+<line x1="310.0" y1="194" x2="310.0" y2="199" class="ln"/>
+<text x="310.0" y="211" class="t t-xs t-m" text-anchor="middle">10 ms</text>
+<line x1="510.0" y1="194" x2="510.0" y2="199" class="ln"/>
+<text x="510.0" y="211" class="t t-xs t-m" text-anchor="middle">20 ms</text>
+<line x1="710.0" y1="194" x2="710.0" y2="199" class="ln"/>
+<text x="710.0" y="211" class="t t-xs t-m" text-anchor="middle">30 ms</text>
+<text x="20" y="254" class="t t-s t-b" text-anchor="start">HTTP/2 sobre TCP</text>
+<text x="98" y="290" class="t t-s t-b" text-anchor="end">A</text>
+<rect x="303.0" y="274" width="14" height="20" rx="3" class="c-apl"/>
+<rect x="763.0" y="274" width="14" height="20" rx="3" class="c-fis"/>
+<rect x="430.0" y="274" width="340.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="274" width="14" height="20" rx="3" class="c-apl"/>
+<rect x="490.0" y="274" width="280.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="274" width="14" height="20" rx="3" class="c-apl"/>
+<rect x="550.0" y="274" width="220.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="274" width="14" height="20" rx="3" class="c-apl"/>
+<text x="784.0" y="289" class="t t-s t-b" text-anchor="start">33 ms</text>
+<text x="98" y="330" class="t t-s t-b" text-anchor="end">B</text>
+<rect x="323.0" y="314" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="390.0" y="314" width="380.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="314" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="450.0" y="314" width="320.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="314" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="510.0" y="314" width="260.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="314" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="570.0" y="314" width="200.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="314" width="14" height="20" rx="3" class="c-tra"/>
+<text x="784.0" y="329" class="t t-s t-b" text-anchor="start">33 ms</text>
+<text x="98" y="370" class="t t-s t-b" text-anchor="end">C</text>
+<rect x="343.0" y="354" width="14" height="20" rx="3" class="c-red"/>
+<rect x="410.0" y="354" width="360.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="354" width="14" height="20" rx="3" class="c-red"/>
+<rect x="470.0" y="354" width="300.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="354" width="14" height="20" rx="3" class="c-red"/>
+<rect x="530.0" y="354" width="240.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="354" width="14" height="20" rx="3" class="c-red"/>
+<rect x="590.0" y="354" width="180.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="354" width="14" height="20" rx="3" class="c-red"/>
+<text x="784.0" y="369" class="t t-s t-b" text-anchor="start">33 ms</text>
+<line x1="110" y1="384" x2="830.0" y2="384" class="ln"/>
+<line x1="110.0" y1="384" x2="110.0" y2="389" class="ln"/>
+<text x="110.0" y="401" class="t t-xs t-m" text-anchor="middle">0 ms</text>
+<line x1="310.0" y1="384" x2="310.0" y2="389" class="ln"/>
+<text x="310.0" y="401" class="t t-xs t-m" text-anchor="middle">10 ms</text>
+<line x1="510.0" y1="384" x2="510.0" y2="389" class="ln"/>
+<text x="510.0" y="401" class="t t-xs t-m" text-anchor="middle">20 ms</text>
+<line x1="710.0" y1="384" x2="710.0" y2="389" class="ln"/>
+<text x="710.0" y="401" class="t t-xs t-m" text-anchor="middle">30 ms</text>
+<text x="20" y="444" class="t t-s t-b" text-anchor="start">HTTP/3 sobre QUIC</text>
+<text x="98" y="480" class="t t-s t-b" text-anchor="end">A</text>
+<rect x="303.0" y="464" width="14" height="20" rx="3" class="c-apl"/>
+<rect x="763.0" y="464" width="14" height="20" rx="3" class="c-fis"/>
+<rect x="430.0" y="464" width="340.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="464" width="14" height="20" rx="3" class="c-apl"/>
+<rect x="490.0" y="464" width="280.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="464" width="14" height="20" rx="3" class="c-apl"/>
+<rect x="550.0" y="464" width="220.0" height="20" class="caja" style="fill:none;stroke-dasharray:3 3"/>
+<rect x="763.0" y="464" width="14" height="20" rx="3" class="c-apl"/>
+<text x="784.0" y="479" class="t t-s t-b" text-anchor="start">33 ms</text>
+<text x="98" y="520" class="t t-s t-b" text-anchor="end">B</text>
+<rect x="323.0" y="504" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="383.0" y="504" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="443.0" y="504" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="503.0" y="504" width="14" height="20" rx="3" class="c-tra"/>
+<rect x="563.0" y="504" width="14" height="20" rx="3" class="c-tra"/>
+<text x="584.0" y="519" class="t t-s t-b" text-anchor="start">23 ms</text>
+<text x="98" y="560" class="t t-s t-b" text-anchor="end">C</text>
+<rect x="343.0" y="544" width="14" height="20" rx="3" class="c-red"/>
+<rect x="403.0" y="544" width="14" height="20" rx="3" class="c-red"/>
+<rect x="463.0" y="544" width="14" height="20" rx="3" class="c-red"/>
+<rect x="523.0" y="544" width="14" height="20" rx="3" class="c-red"/>
+<rect x="583.0" y="544" width="14" height="20" rx="3" class="c-red"/>
+<text x="604.0" y="559" class="t t-s t-b" text-anchor="start">24 ms</text>
+<line x1="110" y1="574" x2="830.0" y2="574" class="ln"/>
+<line x1="110.0" y1="574" x2="110.0" y2="579" class="ln"/>
+<text x="110.0" y="591" class="t t-xs t-m" text-anchor="middle">0 ms</text>
+<line x1="310.0" y1="574" x2="310.0" y2="579" class="ln"/>
+<text x="310.0" y="591" class="t t-xs t-m" text-anchor="middle">10 ms</text>
+<line x1="510.0" y1="574" x2="510.0" y2="579" class="ln"/>
+<text x="510.0" y="591" class="t t-xs t-m" text-anchor="middle">20 ms</text>
+<line x1="710.0" y1="574" x2="710.0" y2="579" class="ln"/>
+<text x="710.0" y="591" class="t t-xs t-m" text-anchor="middle">30 ms</text>
+<text x="20" y="620" class="t t-xs t-m" text-anchor="start">Cada cuadro es un paquete entregado a la aplicación; el recuadro punteado es el tiempo que esperó en el búfer del receptor. Varios cuadros en la misma posición se entregaron juntos.</text>
+</svg></div><figcaption><b>La misma pérdida en tres protocolos.</b> Tres recursos (A, B y C) de 5 paquetes cada uno viajan por una conexión con RTT de 20 ms y un paquete por milisegundo. Se pierde el paquete A2. Cada cuadro es un paquete entregado a la aplicación y el recuadro punteado, el tiempo que esperó en el búfer. Con HTTP/1.1 los recursos van uno tras otro y el bloqueo alcanza a todo lo que viene detrás: terminan a los 31 ms. Con HTTP/2 sobre TCP, aunque los paquetes de B y de C ya habían llegado, esperan al retransmitido de A: los tres terminan a los 33 ms. Con HTTP/3 sobre QUIC, solo A espera (33 ms); B y C terminan a los 23 y 24 ms, como si no hubiera pérdida.</figcaption></figure><div class="prose"><p>El diagrama es el modelo del laboratorio, no una medición: un paquete por ranura, detección de la pérdida un RTT después, retransmisión sin pérdidas nuevas. Sirve para ver la forma del problema. En un enlace real el efecto crece con la pérdida y con el RTT, y con una pérdida alta una sola conexión TCP puede rendir peor que las seis de HTTP/1.1, porque con seis conexiones una pérdida detiene solo a una sexta parte del tráfico.</p></div><div class="lab" id="10-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Tres recursos por la misma conexión con una pérdida: compara HTTP/1.1, HTTP/2 sobre TCP y HTTP/3 sobre QUIC en una línea de tiempo</h3></div><p class="hint">Elige qué paquete se pierde y mira las tres líneas de tiempo a la vez. Con la pérdida en A2 (el valor por defecto), HTTP/2 termina todo a los 33 ms y HTTP/3 solo detiene a A. Con la pérdida en C5 (el último paquete que se envía) QUIC no gana nada, porque no hay nadie detrás a quien bloquear. Sube el RTT a 100 ms y mira cómo crece el costo de cada pérdida.</p><style>
+[id="10-lab-1"] .q10l-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:8px}
+[id="10-lab-1"] .q10l-svg text{fill:var(--ink);font:500 11px var(--f-mono)}
+[id="10-lab-1"] .q10l-svg .m{fill:var(--muted)}
+[id="10-lab-1"] .q10l-svg .tit{font:600 12px var(--f-display)}
+[id="10-lab-1"] .q10l-svg .eje{stroke:var(--line);stroke-width:1}
+[id="10-lab-1"] .q10l-svg .espera{fill:var(--warm-soft);stroke:var(--warm);stroke-width:1;stroke-dasharray:3 3}
+[id="10-lab-1"] .q10l-svg .perd{stroke:var(--warm);stroke-width:2}
+[id="10-lab-1"] .q10l-fila{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+[id="10-lab-1"] .q10l-fila label{display:grid;gap:3px;font:500 .86rem var(--f-display)}
+[id="10-lab-1"] .q10l-fila select{font:500 .86rem var(--f-mono);padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+</style>
+<div class="q10l-fila">
+  <label>Paquete perdido<select id="q10l-perd">
+    <option value="-">Ninguno</option>
+    <option value="0,1" selected>A2 (el 2.º paquete del recurso A)</option>
+    <option value="0,4">A5 (el último de A)</option>
+    <option value="1,2">B3</option>
+    <option value="2,0">C1 (el primero de C)</option>
+    <option value="2,4">C5 (el último paquete que se envía)</option>
+  </select></label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="q10l-rtt">RTT de la conexión</label><output id="q10l-rtt-o"></output><input type="range" id="q10l-rtt" min="4" max="200" step="2" value="20"></div>
+  <div class="ctl"><label for="q10l-ran">Una ranura de envío cada</label><output id="q10l-ran-o"></output><input type="range" id="q10l-ran" min="0.5" max="4" step="0.5" value="1"></div>
+</div>
+<svg class="q10l-svg" id="q10l-svg" viewBox="0 0 760 520" role="img" aria-label="Tres líneas de tiempo, una por protocolo, con los paquetes de tres recursos A, B y C entregados a la aplicación"></svg>
+<div class="readout texto" id="q10l-out" aria-live="polite"></div>
+<p class="hint">Tres recursos (A, B y C) de 5 paquetes se mandan por una sola conexión. HTTP/1.1 los manda uno tras otro; HTTP/2 y HTTP/3 los intercalan (A1 B1 C1 A2 ...). Un paquete sale cada ranura y tarda RTT/2 en llegar. Un paquete perdido se detecta un RTT después y llega retransmitido RTT más tarde. TCP entrega los bytes en orden de toda la conexión; QUIC entrega en orden dentro de cada flujo. El recuadro punteado es la espera en el búfer del receptor. Con los valores por defecto, HTTP/2 termina A, B y C a los 33 ms y HTTP/3 a los 33, 23 y 24 ms. Con la pérdida en C5, el último paquete que se envía, nadie espera detrás de él y HTTP/2 y HTTP/3 empatan.</p></div></section>
+<section><h2>QUIC: flujos independientes, conexión en 1-RTT y 0-RTT, migración de conexión</h2><div class="prose"><p><b>QUIC</b> (nombre heredado de <i>Quick UDP Internet Connections</i>, aunque el RFC dice que ya no es una sigla) nació en Google en 2012 y se estandarizó en la IETF (<i>Internet Engineering Task Force</i>) como <a href="https://www.rfc-editor.org/rfc/rfc9000" target="_blank" rel="noopener">RFC 9000</a> en 2021. No es «HTTP sobre UDP»: es un <b>transporte completo</b> que hace lo de TCP (confiabilidad, control de flujo, control de congestión) más lo de TLS, y expone <b>flujos independientes</b> a la aplicación. Se monta sobre UDP (<i>User Datagram Protocol</i>), del capítulo 7, porque UDP es la única base que atraviesa el Internet de hoy sin pedirle permiso a nadie, como se explica en la sección 5.</p><h3>Flujos independientes</h3><p>Un <b>flujo</b> (<i>stream</i>) de QUIC es una secuencia de bytes en orden, como una conexión TCP en miniatura, pero cientos pueden vivir dentro de una <b>conexión</b> QUIC. Cada flujo tiene su propio control de flujo y su propia numeración de bytes. Un paquete QUIC lleva <b>tramas</b> (<i>frames</i>) de uno o varios flujos, y lo que se pierde es un paquete, no un flujo: el receptor sabe qué tramas contenía y solo bloquea los flujos afectados. Eso es lo que muestra la tercera fila del diagrama anterior.</p><p>Otras diferencias con TCP que importan para la medición:</p><ul><li><b>Los números de paquete no se repiten.</b> En TCP, una retransmisión lleva el mismo número de secuencia que el original, y al llegar el acuse no se sabe a cuál de los dos corresponde (la ambigüedad de las muestras de RTT del capítulo 8). En QUIC, cada paquete tiene un número nuevo, aunque lleve los mismos datos, y el RTT se mide sin ambigüedad.</li><li><b>Los acuses llevan rangos</b> de paquetes recibidos, como el SACK (<i>selective acknowledgment</i>) de TCP pero siempre activado, y reportan el retardo entre la llegada y el acuse.</li><li><b>El saludo y el cifrado forman una sola cosa.</b> No hay un saludo de transporte y luego otro de seguridad.</li></ul></div><figure class="fig fig-esquema" id="10-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:800px" role="img" aria-label="Anatomía de un datagrama UDP que lleva un paquete QUIC. De izquierda a derecha: cabecera IP, cabecera UDP, cabecera QUIC con parte de las banderas y el identificador de conexión de destino en claro, número de paquete protegido por una máscara, y la carga útil cifrada con AEAD que contiene tramas: STREAM, ACK, CRYPTO. Los routers del camino ven IP, UDP y el identificador; el resto son bytes opacos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="q10f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="q10f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="q10f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="q10f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="q10f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="q10f-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN PAQUETE QUIC DENTRO DE UN DATAGRAMA UDP</text>
+<rect x="20" y="50" width="90" height="60" rx="6" class="c-red" />
+<text x="65.0" y="78.0" class="t t-s t-b" text-anchor="middle">IP</text>
+<text x="65.0" y="92.0" class="t t-xs t-m" text-anchor="middle">20 B</text>
+<rect x="110" y="50" width="90" height="60" rx="6" class="c-tra" />
+<text x="155.0" y="78.0" class="t t-s t-b" text-anchor="middle">UDP</text>
+<text x="155.0" y="92.0" class="t t-xs t-m" text-anchor="middle">8 B</text>
+<rect x="200" y="50" width="160" height="60" rx="6" class="c-tra" />
+<text x="280.0" y="78.0" class="t t-s t-b" text-anchor="middle">Cabecera QUIC</text>
+<text x="280.0" y="92.0" class="t t-xs t-m" text-anchor="middle">banderas + ID destino</text>
+<rect x="360" y="50" width="90" height="60" rx="6" class="c-fis" />
+<text x="405.0" y="78.0" class="t t-s t-b" text-anchor="middle">N.º de paquete</text>
+<text x="405.0" y="92.0" class="t t-xs t-m" text-anchor="middle">protegido</text>
+<rect x="450" y="50" width="430" height="60" rx="6" class="c-apl" />
+<text x="665.0" y="78.0" class="t t-s t-b" text-anchor="middle">Carga útil cifrada y autenticada (AEAD)</text>
+<text x="665.0" y="92.0" class="t t-xs t-m" text-anchor="middle">de 1 a unos 1.200 bytes</text>
+<line x1="20" y1="134" x2="360" y2="134" class="ln s-warm" style="stroke-width:2"/>
+<text x="190" y="156" class="t t-s k-warm" text-anchor="middle">Visible para cualquier router del camino</text>
+<line x1="360" y1="134" x2="880" y2="134" class="ln s-apl" style="stroke-width:2"/>
+<text x="620" y="156" class="t t-s k-apl" text-anchor="middle">Opaco: solo lo ven los dos extremos</text>
+<text x="20" y="200" class="t t-s t-b" text-anchor="start">Dentro de la carga útil viajan tramas (frames), varias por paquete:</text>
+<rect x="20" y="214" width="164" height="56" rx="6" class="c-apl" />
+<text x="102.0" y="240.0" class="t t-s t-b" text-anchor="middle">STREAM</text>
+<text x="102.0" y="254.0" class="t t-xs t-m" text-anchor="middle">flujo 0, desplazamiento 0, «hola»</text>
+<rect x="192" y="214" width="164" height="56" rx="6" class="c-tra" />
+<text x="274.0" y="240.0" class="t t-s t-b" text-anchor="middle">ACK</text>
+<text x="274.0" y="254.0" class="t t-xs t-m" text-anchor="middle">recibí hasta el 17</text>
+<rect x="364" y="214" width="164" height="56" rx="6" class="c-fis" />
+<text x="446.0" y="240.0" class="t t-s t-b" text-anchor="middle">CRYPTO</text>
+<text x="446.0" y="254.0" class="t t-xs t-m" text-anchor="middle">mensajes del saludo TLS</text>
+<rect x="536" y="214" width="164" height="56" rx="6" class="c-red" />
+<text x="618.0" y="240.0" class="t t-s t-b" text-anchor="middle">MAX_STREAM_DATA</text>
+<text x="618.0" y="254.0" class="t t-xs t-m" text-anchor="middle">crédito de flujo</text>
+<rect x="708" y="214" width="164" height="56" rx="6" class="c-enl" />
+<text x="790.0" y="240.0" class="t t-s t-b" text-anchor="middle">PATH_CHALLENGE</text>
+<text x="790.0" y="254.0" class="t t-xs t-m" text-anchor="middle">validar una ruta nueva</text>
+<text x="20" y="306" class="t t-s t-b" text-anchor="start">Qué cambia frente a TCP:</text>
+<text x="34" y="326" class="t t-s" text-anchor="start">• Los números de flujo y de byte van cifrados: un middlebox no puede reescribirlos ni mirarlos.</text>
+<text x="34" y="344" class="t t-s" text-anchor="start">• El ACK es una trama más: puede viajar junto a datos de otro flujo y confirmar rangos.</text>
+<text x="34" y="362" class="t t-s" text-anchor="start">• El ID de conexión sustituye a la pareja de direcciones como identidad de la conversación.</text>
+<text x="34" y="380" class="t t-s" text-anchor="start">• Cada paquete lleva un número nuevo: una retransmisión es un paquete distinto, sin ambigüedad de RTT.</text>
+</svg></div><figcaption><b>Un paquete QUIC dentro de un datagrama UDP.</b> Las cabeceras de IP (<i>Internet Protocol</i>) y de UDP y la primera parte de la cabecera de QUIC (parte de las banderas y el identificador de conexión de destino) están en claro, y los routers pueden leerlas. El número de paquete va protegido y la carga útil, cifrada y autenticada. Dentro de la carga viajan tramas: STREAM (datos de un flujo), ACK (rangos recibidos), CRYPTO (mensajes del saludo TLS), MAX_STREAM_DATA (crédito de flujo) y PATH_CHALLENGE (validación de ruta).</figcaption></figure><div class="prose"><h3>Conexión en 1-RTT y 0-RTT</h3><p>El cliente envía un paquete <i>Initial</i> con el <code>ClientHello</code> de TLS 1.3 y su parte de la clave. El servidor responde con su <code>ServerHello</code>, su certificado y su <code>Finished</code>, y ya tiene las claves de la sesión. En el segundo vuelo el cliente termina el saludo y <b>envía la primera solicitud</b>, ya protegida con las claves definitivas. La respuesta llega al cabo de dos RTT: uno del saludo y otro de la solicitud. TCP con TLS 1.3 gasta tres porque separa el saludo de TCP del de TLS.</p><p>Si el cliente ya habló con ese servidor, puede guardar un <b>ticket de sesión</b> y enviar con el primer paquete la solicitud, cifrada con una clave derivada de él. Es el <b>0-RTT</b> (<i>zero round-trip time resumption</i>): la respuesta llega en un solo RTT, lo mínimo posible para cualquier protocolo, porque la solicitud sale en el primer vuelo. Tiene un precio: un atacante en el camino puede <b>repetir</b> el primer vuelo y el servidor lo ejecutaría dos veces. Por eso solo debe usarse con solicitudes que se pueden repetir sin daño (una consulta, no un pago).</p></div><figure class="fig fig-flujo" id="10-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 500" style="min-width:820px" role="img" aria-label="Dos diagramas de secuencia entre el cliente y el servidor. A la izquierda, el saludo de QUIC en 1 RTT: el cliente envía un Initial con el ClientHello; el servidor responde con Initial y Handshake con su certificado y Finished; el cliente envía su Finished y ya la solicitud en paquetes 1-RTT; el servidor responde con los datos. Dos viajes de ida y vuelta hasta el primer byte. A la derecha, con 0-RTT: el cliente envía el Initial y la solicitud en el mismo vuelo con una clave de una visita anterior; el primer byte llega tras un viaje de ida y vuelta." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="q10c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="q10c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="q10c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="q10c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="q10c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="q10c-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL SALUDO DE QUIC: 1-RTT Y 0-RTT</text>
+<text x="220" y="48" class="t t-s t-b" text-anchor="middle">Primera visita (1-RTT)</text>
+<rect x="20.0" y="58" width="100" height="40" rx="6" class="c-fis" />
+<text x="70.0" y="76.0" class="t t-s t-b" text-anchor="middle">Cliente</text>
+<text x="70.0" y="90.0" class="t t-xs t-m" text-anchor="middle">extremo A</text>
+<line x1="70" y1="98" x2="70" y2="480" class="vida"/>
+<rect x="320.0" y="58" width="100" height="40" rx="6" class="c-apl" />
+<text x="370.0" y="76.0" class="t t-s t-b" text-anchor="middle">Servidor</text>
+<text x="370.0" y="90.0" class="t t-xs t-m" text-anchor="middle">chat.redes.example</text>
+<line x1="370" y1="98" x2="370" y2="480" class="vida"/>
+<line x1="74" y1="140" x2="366" y2="140" class="ln s-tra" marker-end="url(#q10c-tra)" style="stroke-width:1.8"/>
+<text x="220.0" y="132" class="t t-s t-b k-tra" text-anchor="middle">① Initial: ClientHello</text>
+<text x="220.0" y="155" class="t t-xs t-mono" text-anchor="middle">ALPN chat, clave del cliente</text>
+<line x1="366" y1="200" x2="74" y2="200" class="ln s-tra" marker-end="url(#q10c-tra)" style="stroke-width:1.8"/>
+<text x="220.0" y="192" class="t t-s t-b k-tra" text-anchor="middle">② Initial + Handshake</text>
+<text x="220.0" y="215" class="t t-xs t-mono" text-anchor="middle">ServerHello, certificado, Finished</text>
+<line x1="74" y1="260" x2="366" y2="260" class="ln s-tra" marker-end="url(#q10c-tra)" style="stroke-width:1.8"/>
+<text x="220.0" y="252" class="t t-s t-b k-tra" text-anchor="middle">③ Handshake: Finished</text>
+<text x="220.0" y="275" class="t t-xs t-mono" text-anchor="middle">ya hay claves 1-RTT</text>
+<line x1="74" y1="330" x2="366" y2="330" class="ln s-apl" marker-end="url(#q10c-apl)" style="stroke-width:1.8"/>
+<text x="220.0" y="322" class="t t-s t-b k-apl" text-anchor="middle">④ 1-RTT: STREAM, la solicitud</text>
+<line x1="366" y1="405" x2="74" y2="405" class="ln s-apl" marker-end="url(#q10c-apl)" style="stroke-width:1.8"/>
+<text x="220.0" y="397" class="t t-s t-b k-apl" text-anchor="middle">⑤ 1-RTT: STREAM respuesta</text>
+<text x="220.0" y="420" class="t t-xs t-mono" text-anchor="middle">primer byte</text>
+<text x="670" y="48" class="t t-s t-b" text-anchor="middle">Visita repetida (0-RTT)</text>
+<rect x="470.0" y="58" width="100" height="40" rx="6" class="c-fis" />
+<text x="520.0" y="76.0" class="t t-s t-b" text-anchor="middle">Cliente</text>
+<text x="520.0" y="90.0" class="t t-xs t-m" text-anchor="middle">extremo A</text>
+<line x1="520" y1="98" x2="520" y2="480" class="vida"/>
+<rect x="770.0" y="58" width="100" height="40" rx="6" class="c-apl" />
+<text x="820.0" y="76.0" class="t t-s t-b" text-anchor="middle">Servidor</text>
+<text x="820.0" y="90.0" class="t t-xs t-m" text-anchor="middle">chat.redes.example</text>
+<line x1="820" y1="98" x2="820" y2="480" class="vida"/>
+<line x1="524" y1="140" x2="816" y2="140" class="ln s-tra" marker-end="url(#q10c-tra)" style="stroke-width:1.8"/>
+<text x="670.0" y="132" class="t t-s t-b k-tra" text-anchor="middle">① Initial + 0-RTT: STREAM</text>
+<text x="670.0" y="155" class="t t-xs t-mono" text-anchor="middle">ClientHello con ticket y la solicitud</text>
+<line x1="816" y1="200" x2="524" y2="200" class="ln s-apl" marker-end="url(#q10c-apl)" style="stroke-width:1.8"/>
+<text x="670.0" y="192" class="t t-s t-b k-apl" text-anchor="middle">② Initial + Handshake + 1-RTT</text>
+<text x="670.0" y="215" class="t t-xs t-mono" text-anchor="middle">respuesta: primer byte</text>
+<line x1="524" y1="260" x2="816" y2="260" class="ln s-tra" marker-end="url(#q10c-tra)" style="stroke-width:1.8"/>
+<text x="670.0" y="252" class="t t-s t-b k-tra" text-anchor="middle">③ Handshake: Finished</text>
+<text x="670.0" y="275" class="t t-xs t-mono" text-anchor="middle">se confirma la sesión</text>
+<text x="670" y="330" class="t t-s k-warm" text-anchor="middle">Los datos del vuelo ①</text>
+<text x="670" y="346" class="t t-s k-warm" text-anchor="middle">pueden ser repetidos por un atacante:</text>
+<text x="670" y="362" class="t t-s k-warm" text-anchor="middle">solo van solicitudes que se pueden repetir.</text>
+<text x="20" y="492" class="t t-s t-b" text-anchor="start">Con RTT 20 ms: primer byte a los 40 ms (1-RTT) y a los 20 ms (0-RTT), sin contar el DNS.</text>
+</svg></div><figcaption><b>El saludo de QUIC.</b> A la izquierda, la primera visita: el <i>Initial</i> con el ClientHello (①), la respuesta del servidor con <i>Initial</i> y <i>Handshake</i> (②), el <i>Finished</i> del cliente (③) junto con la solicitud ya cifrada con las claves definitivas (④), y la respuesta con el primer byte (⑤). A la derecha, la visita repetida: la solicitud sale en el primer vuelo (①) y la respuesta ya viene en el segundo mensaje (②). Con RTT 20 ms: 40 ms y 20 ms hasta el primer byte, sin contar el DNS (<i>Domain Name System</i>, el capítulo 11).</figcaption></figure><div class="prose"><p>La cuenta completa, con el mismo RTT de 20 ms de la casa a la nube del curso y sin contar el DNS, es:</p><div class="tbl"><table><thead><tr><th>Pila</th><th>Viajes</th><th>Primer byte</th></tr></thead><tbody><tr><td>TCP + TLS 1.2</td><td>4 RTT (1 de TCP, 2 de TLS, 1 de solicitud)</td><td>80 ms</td></tr><tr><td>TCP + TLS 1.3</td><td>3 RTT (1 + 1 + 1)</td><td>60 ms</td></tr><tr><td>QUIC</td><td>2 RTT (1 de saludo, 1 de solicitud)</td><td>40 ms</td></tr><tr><td>QUIC con 0-RTT</td><td>1 RTT</td><td>20 ms</td></tr></tbody></table></div></div><figure class="fig fig-comparacion" id="10-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 340" style="min-width:760px" role="img" aria-label="Barras de tiempo hasta el primer byte con RTT de 20 ms, sin contar el DNS. TCP con TLS 1.2: 4 RTT, 80 ms (saludo TCP 1, TLS 2, solicitud 1). TCP con TLS 1.3: 3 RTT, 60 ms (TCP 1, TLS 1, solicitud 1). QUIC: 2 RTT, 40 ms (saludo cifrado 1, solicitud 1). QUIC con 0-RTT: 1 RTT, 20 ms." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="q10d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="q10d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="q10d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="q10d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="q10d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="q10d-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">VIAJES DE IDA Y VUELTA HASTA EL PRIMER BYTE (RTT = 20 ms, sin DNS)</text>
+<text x="20" y="84" class="t t-s t-b" text-anchor="start">TCP + TLS 1.2</text>
+<rect x="170" y="56" width="146" height="44" rx="6" class="c-tra" />
+<text x="243.0" y="76.0" class="t t-s t-b" text-anchor="middle">TCP</text>
+<text x="243.0" y="90.0" class="t t-xs t-m" text-anchor="middle">1 RTT</text>
+<rect x="320" y="56" width="296" height="44" rx="6" class="caja" />
+<text x="468.0" y="76.0" class="t t-s t-b" text-anchor="middle">TLS 1.2</text>
+<text x="468.0" y="90.0" class="t t-xs t-m" text-anchor="middle">2 RTT</text>
+<rect x="620" y="56" width="146" height="44" rx="6" class="c-apl" />
+<text x="693.0" y="76.0" class="t t-s t-b" text-anchor="middle">HTTP</text>
+<text x="693.0" y="90.0" class="t t-xs t-m" text-anchor="middle">1 RTT</text>
+<text x="780" y="84" class="t t-s t-b" text-anchor="start">4 RTT = 80 ms</text>
+<text x="20" y="150" class="t t-s t-b" text-anchor="start">TCP + TLS 1.3</text>
+<rect x="170" y="122" width="146" height="44" rx="6" class="c-tra" />
+<text x="243.0" y="142.0" class="t t-s t-b" text-anchor="middle">TCP</text>
+<text x="243.0" y="156.0" class="t t-xs t-m" text-anchor="middle">1 RTT</text>
+<rect x="320" y="122" width="146" height="44" rx="6" class="caja" />
+<text x="393.0" y="142.0" class="t t-s t-b" text-anchor="middle">TLS 1.3</text>
+<text x="393.0" y="156.0" class="t t-xs t-m" text-anchor="middle">1 RTT</text>
+<rect x="470" y="122" width="146" height="44" rx="6" class="c-apl" />
+<text x="543.0" y="142.0" class="t t-s t-b" text-anchor="middle">HTTP</text>
+<text x="543.0" y="156.0" class="t t-xs t-m" text-anchor="middle">1 RTT</text>
+<text x="630" y="150" class="t t-s t-b" text-anchor="start">3 RTT = 60 ms</text>
+<text x="20" y="216" class="t t-s t-b" text-anchor="start">QUIC</text>
+<rect x="170" y="188" width="146" height="44" rx="6" class="c-fis" />
+<text x="243.0" y="208.0" class="t t-s t-b" text-anchor="middle">QUIC + TLS 1.3</text>
+<text x="243.0" y="222.0" class="t t-xs t-m" text-anchor="middle">1 RTT</text>
+<rect x="320" y="188" width="146" height="44" rx="6" class="c-apl" />
+<text x="393.0" y="208.0" class="t t-s t-b" text-anchor="middle">HTTP/3</text>
+<text x="393.0" y="222.0" class="t t-xs t-m" text-anchor="middle">1 RTT</text>
+<text x="480" y="216" class="t t-s t-b" text-anchor="start">2 RTT = 40 ms</text>
+<text x="20" y="282" class="t t-s t-b" text-anchor="start">QUIC 0-RTT</text>
+<rect x="170" y="254" width="146" height="44" rx="6" class="c-apl" />
+<text x="243.0" y="274.0" class="t t-s t-b" text-anchor="middle">HTTP/3</text>
+<text x="243.0" y="288.0" class="t t-xs t-m" text-anchor="middle">1 RTT</text>
+<text x="330" y="282" class="t t-s t-b" text-anchor="start">1 RTT = 20 ms</text>
+<text x="20" y="330" class="t t-xs t-m" text-anchor="start">Cada bloque cuesta un viaje de ida y vuelta de 20 ms; el 0-RTT exige haber hablado antes con el servidor.</text>
+</svg></div><figcaption><b>Viajes de ida y vuelta hasta el primer byte.</b> Cada bloque es un RTT de 20 ms. TCP con TLS 1.2 apila saludo de TCP (1), saludo de TLS (2) y solicitud (1). TLS 1.3 quita un viaje. QUIC unifica el saludo y deja dos. El 0-RTT deja uno, si el cliente ya había hablado con el servidor.</figcaption></figure><div class="lab" id="10-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Cuenta los viajes de ida y vuelta hasta el primer byte con TCP+TLS 1.2, TCP+TLS 1.3, QUIC y QUIC 0-RTT, y cambia el RTT</h3></div><p class="hint">Mueve el RTT del deslizador entre 2 ms (misma ciudad), 20 ms (de la casa a la nube del curso) y 150 ms (otro continente) y mira cuánto se ahorra en cada caso. Agrega un tiempo de consulta DNS y comprueba que se suma por igual a las cuatro pilas.</p><style>
+[id="10-lab-2"] .q10m-barras{display:grid;gap:10px}
+[id="10-lab-2"] .q10m-fila{display:grid;grid-template-columns:minmax(110px,150px) 1fr minmax(120px,auto);gap:10px;align-items:center;font:500 .86rem var(--f-display)}
+[id="10-lab-2"] .q10m-pista{position:relative;height:30px;border-radius:6px;background:var(--paper);border:1px solid var(--line);overflow:hidden;display:flex}
+[id="10-lab-2"] .q10m-seg{height:100%;display:flex;align-items:center;justify-content:center;font:600 .72rem var(--f-mono);color:var(--ink);border-right:2px solid var(--card);white-space:nowrap;overflow:hidden;transition:width .25s}
+[id="10-lab-2"] .q10m-val{font:600 .86rem var(--f-mono);text-align:right;white-space:nowrap}
+@media (prefers-reduced-motion: reduce){[id="10-lab-2"] .q10m-seg{transition:none}}
+</style>
+<div class="btns" role="group" aria-label="Distancias de ejemplo">
+  <button type="button" data-rtt="2">Misma ciudad, 2 ms</button>
+  <button type="button" data-rtt="20">Casa a la nube, 20 ms</button>
+  <button type="button" data-rtt="150">Otro continente, 150 ms</button>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="q10m-rtt">RTT hasta el servidor</label><output id="q10m-rtt-o"></output><input type="range" id="q10m-rtt" min="1" max="300" step="1" value="20"></div>
+  <div class="ctl"><label for="q10m-dns">Consulta DNS previa al resolvedor</label><output id="q10m-dns-o"></output><input type="range" id="q10m-dns" min="0" max="50" step="1" value="0"></div>
+</div>
+<div class="q10m-barras" id="q10m-barras" aria-hidden="true"></div>
+<div class="readout texto" id="q10m-out" aria-live="polite"></div>
+<p class="hint">Cada bloque es un viaje de ida y vuelta (RTT). TCP + TLS 1.2: saludo TCP 1, saludo TLS 2, solicitud 1 (4 RTT). TCP + TLS 1.3: 1 + 1 + 1 (3 RTT). QUIC: un saludo que ya incluye el cifrado, y la solicitud (2 RTT). QUIC 0-RTT: la solicitud viaja en el primer vuelo (1 RTT), solo si el cliente habló antes con el servidor. Con RTT 20 ms y sin DNS: 80, 60, 40 y 20 ms. El deslizador del DNS suma el tiempo de la consulta al resolvedor del operador, igual para los cuatro, y no es parte de la cuenta del capítulo.</p></div><div class="prose"><h3>Migración de conexión</h3><p>Una conexión TCP se identifica por la <b>pareja de direcciones</b>: IP y puerto de cada lado, como en el capítulo 1. Cuando el teléfono pasa del Wi-Fi de la casa a la red móvil, su dirección cambia y la conexión <b>muere</b>: hay que abrir otra, con su saludo, su arranque lento y el estado de la aplicación perdido. QUIC identifica la conversación con un <b>identificador de conexión</b> (<i>connection ID</i>) elegido por cada lado, que viaja en la cabecera. Si los paquetes llegan desde una dirección nueva con el mismo identificador, el servidor los reconoce como la misma conexión. Antes de enviar mucho a la dirección nueva, la <b>valida</b>: envía una trama <code>PATH_CHALLENGE</code> con 8 bytes al azar, y el cliente debe devolverlos en <code>PATH_RESPONSE</code>. Sin esa prueba, un atacante podría hacerse pasar por el cliente y dirigir el tráfico hacia una víctima.</p></div><figure class="fig fig-flujo" id="10-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 510" style="min-width:800px" role="img" aria-label="Migración de conexión en QUIC. El teléfono, el extremo B, abre la conexión desde la red móvil: por dentro tiene 10.20.5.9 y hacia afuera sale como 192.0.2.201, puerto 61844, con el identificador de conexión C1. Al cambiar de antena, el NAT de la red móvil le asigna otro puerto de salida. Envía un paquete con el mismo identificador C1 desde ese origen nuevo; el servidor responde con PATH_CHALLENGE para validar la ruta, el teléfono responde con PATH_RESPONSE y la conversación sigue sin repetir el saludo. Con TCP, la pareja de direcciones cambia y la conexión muere." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="q10e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="q10e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="q10e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="q10e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="q10e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="q10e-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">MIGRACIÓN DE CONEXIÓN: EL IDENTIFICADOR VIAJA CON LA CONVERSACIÓN</text>
+<rect x="75.0" y="40" width="150" height="44" rx="6" class="c-fis" />
+<text x="150.0" y="60.0" class="t t-s t-b" text-anchor="middle">Teléfono (extremo B)</text>
+<text x="150.0" y="74.0" class="t t-xs t-m" text-anchor="middle">conexión C1</text>
+<line x1="150" y1="84" x2="150" y2="500" class="vida"/>
+<rect x="625.0" y="40" width="150" height="44" rx="6" class="c-apl" />
+<text x="700.0" y="60.0" class="t t-s t-b" text-anchor="middle">Servidor</text>
+<text x="700.0" y="74.0" class="t t-xs t-m" text-anchor="middle">chat.redes.example</text>
+<line x1="700" y1="84" x2="700" y2="500" class="vida"/>
+<rect x="20" y="100" width="260" height="30" rx="6" class="d-casa" />
+<text x="150.0" y="119.0" class="t t-s k-casa" text-anchor="middle">Red móvil: 192.0.2.201:61844</text>
+<rect x="20" y="236" width="260" height="30" rx="6" class="d-oper" />
+<text x="150.0" y="255.0" class="t t-s k-oper" text-anchor="middle">Red móvil: 192.0.2.201:otro puerto</text>
+<line x1="154" y1="180" x2="696" y2="180" class="ln s-tra" marker-end="url(#q10e-tra)" style="stroke-width:1.8"/>
+<text x="425.0" y="172" class="t t-s t-b k-tra" text-anchor="middle">① Paquetes 1-RTT con ID de conexión C1</text>
+<text x="425.0" y="195" class="t t-xs t-mono" text-anchor="middle">desde 192.0.2.201:61844, ya con el saludo hecho</text>
+<line x1="30" y1="224" x2="870" y2="224" class="ln ln-d"/>
+<text x="450" y="216" class="t t-s k-warm" text-anchor="middle">el teléfono cambia de antena y el NAT le da otro puerto</text>
+<line x1="154" y1="304" x2="696" y2="304" class="ln s-tra" marker-end="url(#q10e-tra)" style="stroke-width:1.8"/>
+<text x="425.0" y="296" class="t t-s t-b k-tra" text-anchor="middle">② Paquete con ID C1 desde la dirección nueva</text>
+<text x="425.0" y="319" class="t t-xs t-mono" text-anchor="middle">el servidor ve otro origen con un ID conocido</text>
+<line x1="696" y1="366" x2="154" y2="366" class="ln s-tra" marker-end="url(#q10e-tra)" style="stroke-width:1.8"/>
+<text x="425.0" y="358" class="t t-s t-b k-tra" text-anchor="middle">③ PATH_CHALLENGE</text>
+<text x="425.0" y="381" class="t t-xs t-mono" text-anchor="middle">8 bytes al azar a la dirección nueva</text>
+<line x1="154" y1="428" x2="696" y2="428" class="ln s-tra" marker-end="url(#q10e-tra)" style="stroke-width:1.8"/>
+<text x="425.0" y="420" class="t t-s t-b k-tra" text-anchor="middle">④ PATH_RESPONSE</text>
+<text x="425.0" y="443" class="t t-xs t-mono" text-anchor="middle">prueba que el teléfono recibe en esa dirección</text>
+<line x1="696" y1="484" x2="154" y2="484" class="ln s-apl" marker-end="url(#q10e-apl)" style="stroke-width:1.8"/>
+<text x="425.0" y="476" class="t t-s t-b k-apl" text-anchor="middle">⑤ La conversación sigue por la ruta nueva</text>
+</svg></div><figcaption><b>Migración de conexión.</b> El extremo B, el teléfono, habla con el servidor desde la red móvil: por dentro tiene 10.20.5.9 y hacia afuera sale como 192.0.2.201, puerto 61844 (①). Al cambiar de antena, el NAT (<i>network address translation</i>, traducción de direcciones, el capítulo 12) de la red móvil le asigna otro puerto de salida, y el servidor recibe un paquete con el mismo identificador de conexión desde un origen nuevo (②); el cambio de Wi-Fi a red móvil sería igual, con otra dirección. El servidor valida la ruta nueva con <code>PATH_CHALLENGE</code> (③), el teléfono contesta con <code>PATH_RESPONSE</code> (④) y la conversación continúa (⑤) sin repetir el saludo ni perder los flujos.</figcaption></figure></section>
+<section><h2>TLS 1.3 dentro de QUIC (cómo funciona el saludo y su criptografía está en Criptografía)</h2><div class="prose"><p>QUIC no «usa TLS por encima» como lo hace HTTP/2: <b>incorpora</b> el saludo de TLS 1.3 (<a href="https://www.rfc-editor.org/rfc/rfc9001" target="_blank" rel="noopener">RFC 9001</a>). Los mensajes del saludo no viajan en registros TLS sino dentro de tramas <code>CRYPTO</code> de paquetes QUIC, y TLS entrega a QUIC las claves que va derivando. QUIC las usa con un cifrado autenticado con datos asociados (AEAD, <i>authenticated encryption with associated data</i>), como AES-GCM (<i>Advanced Encryption Standard</i> en modo <i>Galois/Counter</i>) o ChaCha20-Poly1305 (el cifrador ChaCha20 más el autenticador Poly1305), para proteger cada paquete. Cómo funciona el saludo, el intercambio de claves y los certificados está en <a href="https://aaramirez.github.io/criptografia/temario.html" target="_blank" rel="noopener">Criptografía</a>.</p><p>Lo que interesa del lado del transporte son tres hechos:</p><ol class="steps"><li><span><b>Hay claves por etapas.</b> Los paquetes <i>Initial</i> se protegen con claves derivadas de un valor que el cliente envía en claro (el identificador de conexión de destino), así que cualquiera que vea el primer paquete puede descifrarlo: es ofuscación, no secreto. Los paquetes <i>Handshake</i> y los de datos (<i>1-RTT</i>) usan claves que solo conocen los dos extremos.</span></li><li><span><b>La cabecera también se protege.</b> El número de paquete y algunas banderas se enmascaran, de modo que un intermediario no puede ni contar paquetes con precisión ni seguir una conexión por su numeración.</span></li><li><span><b>El protocolo de aplicación se negocia en el saludo</b>, con ALPN (<i>Application-Layer Protocol Negotiation</i>): el cliente dice <code>h3</code> si quiere HTTP/3 y el servidor lo acepta o no. El chat de este capítulo usa su propio valor, <code>chat</code>.</span></li></ol><p>El resultado es que casi nada de lo que un router del camino mira en TCP, como los números de secuencia, las ventanas o las banderas <code>SYN</code> y <code>FIN</code>, es visible en QUIC. Eso es deliberado, y es el tema de la sección siguiente.</p></div></section>
+<section><h2>Por qué sobre UDP: la osificación de Internet y los <i>middleboxes</i></h2><div class="prose"><p>Si QUIC es un transporte nuevo, ¿por qué no un número de protocolo IP nuevo, junto a TCP y UDP? Porque Internet <b>no deja pasar</b> un protocolo desconocido. Entre el extremo A y el servidor hay NAT (el capítulo 12), cortafuegos, balanceadores y «optimizadores» que miran y a veces reescriben cabeceras de TCP. Cada uno de esos <i>middleboxes</i> asume que TCP es como era cuando se programó. Esto se llama <b>osificación</b> (<i>ossification</i>): lo que está visible a la red deja de poder cambiar.</p><p>Los ejemplos son conocidos. Las extensiones de TCP que se propusieron después de los años noventa, como TCP Fast Open (que enviaba datos en el SYN, un 0-RTT para TCP) o el uso de ECN (<i>explicit congestion notification</i>, una señal de congestión sin pérdida), fallaron durante años en una fracción de los caminos porque algún intermediario descartaba o alteraba los paquetes con opciones que no esperaba. Lo mismo ocurre con un protocolo de transporte nuevo: un NAT no sabe traducir los puertos de un protocolo que no conoce. Cambiar TCP exigiría tocar el núcleo de cada sistema operativo y cada middlebox; el <a href="https://www.rfc-editor.org/rfc/rfc9170" target="_blank" rel="noopener">RFC 9170</a> de la IETF analiza este problema con detalle.</p><p>QUIC aplicó dos ideas contra la osificación:</p><ul><li><b>Ir sobre UDP</b>, que casi todos los NAT y cortafuegos dejan pasar, al menos hacia el puerto 443.</li><li><b>Cifrar casi todo</b>, para que la red no tenga nada que mirar y por tanto nada que romper. Lo único visible es lo mínimo para entregar el paquete: las direcciones, el puerto, el identificador de destino y un bit de «giro» (<i>spin bit</i>) con el que un operador puede estimar el RTT sin ver nada más.</li></ul><p>Tiene un costo y hay que decirlo con honestidad: algunas redes de empresa y países bloquean o limitan el UDP del puerto 443, así que el cliente debe poder <b>volver a TCP</b>, y lo hace (se verá en la práctica). Los operadores pierden visibilidad (ya no pueden medir con precisión la pérdida de un flujo ni optimizarlo en el camino), y mover un flujo de TCP a QUIC consume más procesador, porque TCP cuenta con décadas de ayuda del hardware de la tarjeta de red (por ejemplo, la segmentación por hardware, o TSO, <i>TCP segmentation offload</i>), y QUIC la va ganando con técnicas como la segmentación UDP (GSO, <i>generic segmentation offload</i>).</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH (<i>fiber to the home</i>, fibra hasta el hogar) de la región recibía quejas de videollamadas que se cortaban «al salir de casa»: el cliente pasaba del Wi-Fi a los datos móviles y la sesión se reiniciaba. Con TCP, la dirección cambiaba y la aplicación debía reconectarse y reenviar su estado. Las aplicaciones que habían migrado a QUIC continuaban la sesión con un corte de unas décimas de segundo. La lección para el equipo de red fue otra: el tráfico UDP/443 ya no se podía clasificar con las reglas que miraban banderas de TCP, y las alertas de «conexiones reiniciadas» perdieron sentido; había que medir con la latencia y la pérdida que reportan las propias aplicaciones.</p></div></section>
+<section><h2>HTTP/3 y el control de congestión en el espacio de usuario</h2><div class="prose"><p><b>HTTP/3</b> (<a href="https://www.rfc-editor.org/rfc/rfc9114" target="_blank" rel="noopener">RFC 9114</a>, <a href="https://www.rfc-editor.org/rfc/rfc2022" target="_blank" rel="noopener">2022</a>) es HTTP/2 puesto sobre QUIC: la misma idea de solicitudes y respuestas, con la multiplexación ya resuelta por el transporte. Las cabeceras se comprimen con QPACK (<a href="https://www.rfc-editor.org/rfc/rfc9204" target="_blank" rel="noopener">RFC 9204</a>), una variante de HPACK que tolera que los bloques lleguen desordenados. ¿Cómo sabe el navegador que un servidor habla HTTP/3 si todavía no ha conectado? Lo descubre en la primera visita por TCP, con una cabecera <code>Alt-Svc</code> de la respuesta (por ejemplo, <code>alt-svc: h3=":443"; ma=86400</code>: «también estoy en UDP/443 durante un día»), o por un registro DNS de tipo HTTPS (<a href="https://www.rfc-editor.org/rfc/rfc9460" target="_blank" rel="noopener">RFC 9460</a>, que se verá en el capítulo 11). El navegador intenta QUIC y, si no responde, usa TCP.</p><p>El control de congestión (capítulo 9) vive dentro de QUIC. El <a href="https://www.rfc-editor.org/rfc/rfc9002" target="_blank" rel="noopener">RFC 9002</a> describe uno parecido a Reno (NewReno), con ventana de congestión, arranque lento y reducción a la mitad ante una pérdida, y deja claro que cada implementación puede usar otro. En la práctica los servidores usan CUBIC (llamado así por la curva cúbica con que crece su ventana) o BBR (<i>Bottleneck Bandwidth and Round-trip propagation time</i>), y ahí aparece la diferencia con TCP: como QUIC vive en una <b>biblioteca de la aplicación</b>, en el espacio de usuario y no en el núcleo, el equipo que opera el servidor cambia de algoritmo con una versión nueva del programa, sin esperar a que el sistema operativo lo traiga. Por eso Google, Cloudflare y los demás pudieron probar variantes en meses.</p></div><figure class="fig fig-comparacion" id="10-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:760px" role="img" aria-label="Tres pilas de protocolos lado a lado. HTTP/1.1: HTTP, TLS, TCP, IP. HTTP/2: HTTP/2, TLS, TCP, IP. HTTP/3: HTTP/3, QUIC con TLS 1.3 adentro, UDP, IP. TCP y UDP viven en el núcleo del sistema operativo; QUIC vive en una biblioteca de la aplicación, en el espacio de usuario." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="q10a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="q10a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="q10a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="q10a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="q10a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="q10a-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">TRES PILAS PARA EL MISMO HTTP</text>
+<text x="130" y="52" class="t t-b" text-anchor="middle">HTTP/1.1</text>
+<rect x="40" y="66" width="180" height="44" rx="6" class="c-apl" />
+<text x="130.0" y="86.0" class="t t-s t-b" text-anchor="middle">HTTP/1.1</text>
+<text x="130.0" y="100.0" class="t t-xs t-m" text-anchor="middle">método, cabeceras, cuerpo</text>
+<rect x="40" y="116" width="180" height="44" rx="6" class="caja" />
+<text x="130.0" y="136.0" class="t t-s t-b" text-anchor="middle">TLS 1.2 o 1.3</text>
+<text x="130.0" y="150.0" class="t t-xs t-m" text-anchor="middle">cifrado, aparte</text>
+<rect x="40" y="166" width="180" height="62" rx="6" class="c-tra" />
+<text x="130.0" y="195.0" class="t t-s t-b" text-anchor="middle">TCP</text>
+<text x="130.0" y="209.0" class="t t-xs t-m" text-anchor="middle">flujo único de bytes, en orden</text>
+<rect x="40" y="234" width="180" height="40" rx="6" class="c-red" />
+<text x="130.0" y="258.0" class="t t-s t-b" text-anchor="middle">IP</text>
+<rect x="40" y="280" width="180" height="40" rx="6" class="c-enl" />
+<text x="130.0" y="304.0" class="t t-s t-b" text-anchor="middle">Ethernet, Wi-Fi, fibra</text>
+<text x="360" y="52" class="t t-b" text-anchor="middle">HTTP/2</text>
+<rect x="270" y="66" width="180" height="44" rx="6" class="c-apl" />
+<text x="360.0" y="86.0" class="t t-s t-b" text-anchor="middle">HTTP/2</text>
+<text x="360.0" y="100.0" class="t t-xs t-m" text-anchor="middle">método, cabeceras, cuerpo</text>
+<rect x="270" y="116" width="180" height="44" rx="6" class="caja" />
+<text x="360.0" y="136.0" class="t t-s t-b" text-anchor="middle">TLS 1.2 o 1.3</text>
+<text x="360.0" y="150.0" class="t t-xs t-m" text-anchor="middle">cifrado, aparte</text>
+<rect x="270" y="166" width="180" height="62" rx="6" class="c-tra" />
+<text x="360.0" y="195.0" class="t t-s t-b" text-anchor="middle">TCP</text>
+<text x="360.0" y="209.0" class="t t-xs t-m" text-anchor="middle">flujo único de bytes, en orden</text>
+<rect x="270" y="234" width="180" height="40" rx="6" class="c-red" />
+<text x="360.0" y="258.0" class="t t-s t-b" text-anchor="middle">IP</text>
+<rect x="270" y="280" width="180" height="40" rx="6" class="c-enl" />
+<text x="360.0" y="304.0" class="t t-s t-b" text-anchor="middle">Ethernet, Wi-Fi, fibra</text>
+<text x="620" y="52" class="t t-b" text-anchor="middle">HTTP/3</text>
+<rect x="500" y="66" width="240" height="44" rx="6" class="c-apl" />
+<text x="620.0" y="86.0" class="t t-s t-b" text-anchor="middle">HTTP/3</text>
+<text x="620.0" y="100.0" class="t t-xs t-m" text-anchor="middle">método, cabeceras, cuerpo</text>
+<rect x="500" y="116" width="240" height="112" rx="6" class="c-tra"/>
+<text x="620" y="134" class="t t-s t-b" text-anchor="middle">QUIC</text>
+<text x="620" y="148" class="t t-xs t-m" text-anchor="middle">flujos independientes, pérdidas, congestión</text>
+<rect x="512" y="158" width="216" height="28" rx="6" class="caja" />
+<text x="620.0" y="176.0" class="t t-s t-b" text-anchor="middle">TLS 1.3 adentro</text>
+<rect x="512" y="192" width="216" height="28" rx="6" class="caja" />
+<text x="620.0" y="210.0" class="t t-s t-b" text-anchor="middle">paquetes cifrados</text>
+<rect x="500" y="234" width="240" height="40" rx="6" class="c-tra" />
+<text x="620.0" y="258.0" class="t t-s t-b" text-anchor="middle">UDP</text>
+<rect x="500" y="280" width="240" height="40" rx="6" class="c-red" />
+<text x="620.0" y="304.0" class="t t-s t-b" text-anchor="middle">IP</text>
+<rect x="500" y="326" width="240" height="40" rx="6" class="c-enl" />
+<text x="620.0" y="350.0" class="t t-s t-b" text-anchor="middle">Ethernet, Wi-Fi, fibra</text>
+<text x="40" y="360" class="t t-s" text-anchor="start">TCP y UDP viven en el núcleo del sistema operativo.</text>
+<text x="40" y="380" class="t t-s" text-anchor="start">QUIC es una biblioteca de la aplicación (espacio de usuario):</text>
+<text x="40" y="398" class="t t-s" text-anchor="start">se actualiza con el programa, no con el sistema operativo.</text>
+<text x="500" y="392" class="t t-s k-warm" text-anchor="start">El router solo ve: IP, UDP y bytes opacos.</text>
+</svg></div><figcaption><b>Tres pilas para el mismo HTTP.</b> De izquierda a derecha: HTTP/1.1, HTTP/2 y HTTP/3. Las dos primeras apilan HTTP, TLS como una capa aparte y TCP; HTTP/3 pone QUIC, con TLS 1.3 adentro, sobre UDP. Cada columna se lee de arriba abajo y cada capa usa la de abajo. TCP y UDP viven en el núcleo del sistema operativo; QUIC vive en una biblioteca de la aplicación, en el espacio de usuario, y por eso se actualiza con el programa.</figcaption></figure><div class="prose"><p>La detección de pérdidas también cambia. QUIC declara perdido un paquete si hay otros tres posteriores ya confirmados (el umbral de tres acuses duplicados de TCP) o si pasó un tiempo de 9/8 de lo mayor entre el RTT suavizado (SRTT, <i>smoothed RTT</i>) y el último RTT medido (<a href="https://www.rfc-editor.org/rfc/rfc9002" target="_blank" rel="noopener">RFC 9002</a>). Y si no llegan acuses en absoluto, un temporizador de sondeo (<i>probe timeout</i>, PTO) envía un paquete de prueba, en lugar del temporizador de retransmisión (RTO, <i>retransmission timeout</i>) del capítulo 8. La estimación del RTT sigue siendo la de Jacobson y Karels: SRTT y RTTVAR (<i>RTT variation</i>).</p></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Mira qué versión de HTTP usa cada sitio</h3></div><p>Vas a ver qué protocolo negoció tu navegador con tres sitios y cuánto tardó en conectar. Es solo lectura. Funciona en Chrome, Edge y Firefox.</p><ol class="steps"><li><span>Abre las herramientas de desarrollo (F12), la pestaña «Red» (<i>Network</i>), recarga una página de un sitio grande y haz clic derecho en el encabezado de las columnas para activar «Protocolo» (<i>Protocol</i>). Vuelve a cargar.</span></li><li><span>Haz clic en una solicitud y abre «Tiempos» (<i>Timing</i>): busca «Conexión inicial» (<i>Initial connection</i>) y «SSL».</span></li><li><span>Repite con otros dos sitios, uno grande y uno pequeño.</span></li></ol><p><b>Qué observar:</b> <code>h3</code> marca las solicitudes por HTTP/3, <code>h2</code> las de HTTP/2 y <code>http/1.1</code> las de HTTP/1.1; los sitios grandes suelen responder con <code>h3</code>, y otros con <code>h2</code>. En la primera visita a un sitio la conexión suele ser <code>h2</code>, y la invitación a pasar a QUIC en las siguientes viene en la cabecera <code>alt-svc</code>. El tiempo de conexión de un sitio con <code>h3</code> incluye el saludo y es más corto que la suma de TCP y TLS. El resultado depende de tu navegador, tu red y el sitio.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Lee la cabecera <code>alt-svc</code> y pide HTTP/2 y HTTP/3 con <code>curl</code></h3></div><p>Vas a leer la cabecera con la que un sitio anuncia HTTP/3 y, si tu <code>curl</code> lo permite, a pedir cada versión por separado. Es solo lectura. Las opciones <code>--http2</code> y <code>--http3</code> exigen un <code>curl</code> compilado con esas funciones, y el <code>curl.exe</code> que trae Windows no las tiene (con la versión 8.18 respondió «the installed libcurl version does not support this»): en Windows usa el <code>curl</code> de WSL (<i>Windows Subsystem for Linux</i>), o lee solo la cabecera <code>alt-svc</code>. En macOS y Linux, <code>curl -V</code> muestra <code>HTTP2</code> y <code>HTTP3</code> en las funciones si las trae.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS, Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -sI https://www.cloudflare.com</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><p class="cmd-nota">macOS, Linux y WSL</p><div class="cmd-l"><code>curl -sI https://www.cloudflare.com</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl --http2 -sI https://www.cloudflare.com</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl --http3 -sI https://www.cloudflare.com</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre la primera orden y busca la línea <code>alt-svc</code>.</span></li><li><span>Si tu <code>curl</code> trae las funciones, compara la primera línea de la respuesta de <code>--http2</code> y la de <code>--http3</code>.</span></li></ol><p><b>Qué observar:</b> la primera línea de <code>--http2</code> empieza por <code>HTTP/2</code> y la de <code>--http3</code> por <code>HTTP/3</code>, seguidas del código de estado: es el mismo contenido por dos transportes, TCP y QUIC. Si <code>--http3</code> falla con «does not support», tu <code>curl</code> no trae HTTP/3 y no es un problema de la red. La cabecera <code>alt-svc: h3=":443"</code> es el aviso del servidor de que también atiende en UDP/443.</p></div></section>
+<section><h2>El chat, versión 4: cifrado de extremo a extremo sobre QUIC</h2><div class="prose"><p>La versión 4 del chat deja TCP y usa QUIC con la biblioteca <code>aioquic</code>, una implementación de QUIC y HTTP/3 en Python. Cada cliente abre <b>un flujo QUIC</b> y escribe en él las líneas de su conversación; el servidor, con un flujo por cliente, reenvía cada línea a los demás. El transporte es UDP, puerto 4433, y el ALPN es <code>chat</code>. Como QUIC exige TLS, el servidor necesita un certificado: el programa crea uno de prueba, que el cliente usa como única autoridad de confianza. Con <code>--clave</code>, además, el cliente cifra cada mensaje antes de enviarlo.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Chat, versión 4: QUIC sobre UDP 4433 con aioquic (pip install aioquic).</span>
+<span class="ln"></span>
+<span class="ln">Uso (tres terminales, con el entorno virtual activo, en la carpeta redes/chat):</span>
+<span class="ln">    python chat_v4_quic.py certificado          # crea cert.pem y clave.pem de prueba</span>
+<span class="ln">    python chat_v4_quic.py servidor</span>
+<span class="ln">    python chat_v4_quic.py cliente              # el extremo A</span>
+<span class="ln">    python chat_v4_quic.py cliente              # el extremo B</span>
+<span class="ln">Para cifrar de extremo a extremo, añade --clave "frase" a los dos clientes (el servidor no la recibe).</span>
+<span class="ln">"""</span>
+<span class="ln">import argparse</span>
+<span class="ln">import asyncio</span>
+<span class="ln">import base64</span>
+<span class="ln">import datetime</span>
+<span class="ln">import hashlib</span>
+<span class="ln">import ssl</span>
+<span class="ln">import sys</span>
+<span class="ln"></span>
+<span class="ln">from aioquic.asyncio import connect, serve</span>
+<span class="ln">from aioquic.asyncio.protocol import QuicConnectionProtocol</span>
+<span class="ln">from aioquic.quic.configuration import QuicConfiguration</span>
+<span class="ln">from aioquic.quic.events import StreamDataReceived, ConnectionTerminated, HandshakeCompleted</span>
+<span class="ln"></span>
+<span class="ln">PUERTO = 4433</span>
+<span class="ln">ALPN = ["chat"]</span>
+<span class="ln">clientes = {}  # protocolo -&gt; (id de flujo, dirección "ip:puerto")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def crear_certificado():</span>
+<span class="ln">    from cryptography import x509</span>
+<span class="ln">    from cryptography.hazmat.primitives import hashes, serialization</span>
+<span class="ln">    from cryptography.hazmat.primitives.asymmetric import ec</span>
+<span class="ln">    from cryptography.x509.oid import NameOID</span>
+<span class="ln">    clave = ec.generate_private_key(ec.SECP256R1())</span>
+<span class="ln">    nombre = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "chat.redes.example")])</span>
+<span class="ln">    ahora = datetime.datetime.now(datetime.timezone.utc)</span>
+<span class="ln">    cert = (x509.CertificateBuilder().subject_name(nombre).issuer_name(nombre)</span>
+<span class="ln">            .public_key(clave.public_key()).serial_number(x509.random_serial_number())</span>
+<span class="ln">            .not_valid_before(ahora).not_valid_after(ahora + datetime.timedelta(days=30))</span>
+<span class="ln">            .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost"),</span>
+<span class="ln">                           x509.DNSName("chat.redes.example")]), critical=False)</span>
+<span class="ln">            .sign(clave, hashes.SHA256()))</span>
+<span class="ln">    with open("cert.pem", "wb") as f:</span>
+<span class="ln">        f.write(cert.public_bytes(serialization.Encoding.PEM))</span>
+<span class="ln">    with open("clave.pem", "wb") as f:</span>
+<span class="ln">        f.write(clave.private_bytes(serialization.Encoding.PEM,</span>
+<span class="ln">                serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))</span>
+<span class="ln">    print("Listo: cert.pem y clave.pem (de prueba, 30 días)")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">class Servidor(QuicConnectionProtocol):</span>
+<span class="ln">    def quic_event_received(self, evento):</span>
+<span class="ln">        if isinstance(evento, HandshakeCompleted):</span>
+<span class="ln">            ip, puerto = self._quic._network_paths[0].addr[:2]</span>
+<span class="ln">            clientes[self] = (0, f"{ip}:{puerto}")  # el flujo 0 es el primero que abre el cliente</span>
+<span class="ln">            print("entra", clientes[self][1], flush=True)</span>
+<span class="ln">        elif isinstance(evento, StreamDataReceived):</span>
+<span class="ln">            # El servidor reenvía líneas sin interpretarlas: si vienen cifradas, no las puede leer.</span>
+<span class="ln">            origen = clientes[self][1]</span>
+<span class="ln">            for linea in filter(None, evento.data.decode().splitlines()):</span>
+<span class="ln">                salida = f"[{origen}] {linea}\n".encode()</span>
+<span class="ln">                for otro, (sid, _) in list(clientes.items()):</span>
+<span class="ln">                    if otro is not self:</span>
+<span class="ln">                        otro._quic.send_stream_data(sid, salida)</span>
+<span class="ln">                        otro.transmit()</span>
+<span class="ln">        elif isinstance(evento, ConnectionTerminated):</span>
+<span class="ln">            if clientes.pop(self, None):</span>
+<span class="ln">                print("sale", flush=True)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def fernet(frase):</span>
+<span class="ln">    from cryptography.fernet import Fernet</span>
+<span class="ln">    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(frase.encode()).digest()))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">async def correr_servidor(args):</span>
+<span class="ln">    conf = QuicConfiguration(is_client=False, alpn_protocols=ALPN)</span>
+<span class="ln">    conf.load_cert_chain("cert.pem", "clave.pem")</span>
+<span class="ln">    await serve("127.0.0.1", PUERTO, configuration=conf, create_protocol=Servidor)</span>
+<span class="ln">    print(f"Servidor QUIC en 127.0.0.1:{PUERTO}/udp, ALPN chat", flush=True)</span>
+<span class="ln">    await asyncio.Event().wait()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">class Cliente(QuicConnectionProtocol):</span>
+<span class="ln">    def __init__(self, *a, **k):</span>
+<span class="ln">        super().__init__(*a, **k)</span>
+<span class="ln">        self.f = None</span>
+<span class="ln">        self.buf = b""</span>
+<span class="ln"></span>
+<span class="ln">    def quic_event_received(self, evento):</span>
+<span class="ln">        if isinstance(evento, StreamDataReceived):</span>
+<span class="ln">            self.buf += evento.data</span>
+<span class="ln">            while b"\n" in self.buf:</span>
+<span class="ln">                linea, self.buf = self.buf.split(b"\n", 1)</span>
+<span class="ln">                texto = linea.decode()</span>
+<span class="ln">                if self.f:</span>
+<span class="ln">                    cabeza, _, resto = texto.partition("] ")</span>
+<span class="ln">                    try:</span>
+<span class="ln">                        texto = cabeza + "] " + self.f.decrypt(resto.encode()).decode()</span>
+<span class="ln">                    except Exception:</span>
+<span class="ln">                        texto = cabeza + "] (cifrado, sin la clave): " + resto[:24] + "..."</span>
+<span class="ln">                print(texto, flush=True)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">async def correr_cliente(args):</span>
+<span class="ln">    conf = QuicConfiguration(is_client=True, alpn_protocols=ALPN)</span>
+<span class="ln">    conf.load_verify_locations("cert.pem")</span>
+<span class="ln">    conf.server_name = "localhost"</span>
+<span class="ln">    async with connect("127.0.0.1", PUERTO, configuration=conf, create_protocol=Cliente) as p:</span>
+<span class="ln">        p.f = fernet(args.clave) if args.clave else None</span>
+<span class="ln">        sid = p._quic.get_next_available_stream_id()  # un flujo para toda la conversación</span>
+<span class="ln">        p._quic.send_stream_data(sid, b"\n")  # abre el flujo para que el servidor pueda escribir en él</span>
+<span class="ln">        p.transmit()</span>
+<span class="ln">        print(f"Conectado por QUIC (flujo {sid}). Escribe y pulsa Enter; línea vacía para salir.", flush=True)</span>
+<span class="ln">        bucle = asyncio.get_running_loop()</span>
+<span class="ln">        while True:</span>
+<span class="ln">            linea = await bucle.run_in_executor(None, sys.stdin.readline)</span>
+<span class="ln">            linea = linea.strip()</span>
+<span class="ln">            if not linea:</span>
+<span class="ln">                break</span>
+<span class="ln">            dato = p.f.encrypt(linea.encode()).decode() if p.f else linea</span>
+<span class="ln">            p._quic.send_stream_data(sid, (dato + "\n").encode())</span>
+<span class="ln">            p.transmit()</span>
+<span class="ln">        p._quic.close()</span>
+<span class="ln">        p.transmit()</span>
+<span class="ln">        await asyncio.sleep(0.2)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    ap = argparse.ArgumentParser()</span>
+<span class="ln">    ap.add_argument("modo", choices=["certificado", "servidor", "cliente"])</span>
+<span class="ln">    ap.add_argument("--clave", help="frase compartida por A y B para el cifrado de extremo a extremo")</span>
+<span class="ln">    a = ap.parse_args()</span>
+<span class="ln">    if a.modo == "certificado":</span>
+<span class="ln">        crear_certificado()</span>
+<span class="ln">    else:</span>
+<span class="ln">        asyncio.run(correr_servidor(a) if a.modo == "servidor" else correr_cliente(a))</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 136 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><h3>Qué cifra QUIC y qué no: tramo a tramo y de extremo a extremo</h3><p>Aquí hay un malentendido muy común, y conviene desarmarlo. QUIC cifra <b>cada tramo</b> entre un cliente y el servidor con el que habla: el extremo A está protegido hasta el servidor, y el extremo B hasta el servidor. Pero el <b>servidor ve cada mensaje en claro</b>: lo descifra del tramo de A, lo lee, y lo vuelve a cifrar en el tramo de B. Ni el Wi-Fi de la casa, ni el operador, ni quien tenga acceso al cable ven el texto, pero el dueño del servidor sí. El cifrado de QUIC protege contra la red, no contra el servidor.</p></div><figure class="fig fig-arquitectura" id="10-diagrama-7"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:780px" role="img" aria-label="Cifrado por tramo y de extremo a extremo en el chat. El extremo A y el servidor comparten una sesión QUIC con su clave; el servidor y el extremo B comparten otra. El servidor descifra cada tramo, de modo que ve el texto. Si A y B además cifran el mensaje con una clave que comparten y el servidor no conoce, el servidor reenvía un mensaje opaco y no puede leerlo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="q10g-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="q10g-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="q10g-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="q10g-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="q10g-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="q10g-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DOS CAPAS DE CIFRADO DISTINTAS</text>
+<text x="20" y="56" class="t t-s t-b" text-anchor="start">Solo QUIC (la versión 4 sin --clave)</text>
+<rect x="30" y="80" width="150" height="60" rx="6" class="c-fis" />
+<text x="105.0" y="108.0" class="t t-s t-b" text-anchor="middle">Extremo A</text>
+<text x="105.0" y="122.0" class="t t-xs t-m" text-anchor="middle">portátil, casa</text>
+<rect x="375" y="80" width="150" height="60" rx="6" class="c-apl" />
+<text x="450.0" y="108.0" class="t t-s t-b" text-anchor="middle">Servidor</text>
+<text x="450.0" y="122.0" class="t t-xs t-m" text-anchor="middle">chat.redes.example</text>
+<rect x="720" y="80" width="150" height="60" rx="6" class="c-fis" />
+<text x="795.0" y="108.0" class="t t-s t-b" text-anchor="middle">Extremo B</text>
+<text x="795.0" y="122.0" class="t t-xs t-m" text-anchor="middle">teléfono, red móvil</text>
+<line x1="180" y1="110" x2="375" y2="110" class="ln s-tra" style="stroke-width:3"/>
+<line x1="525" y1="110" x2="720" y2="110" class="ln s-tra" style="stroke-width:3"/>
+<text x="277" y="100" class="t t-s t-b k-tra" text-anchor="middle">QUIC: clave 1</text>
+<text x="622" y="100" class="t t-s t-b k-tra" text-anchor="middle">QUIC: clave 2</text>
+<text x="450" y="162" class="t t-s" text-anchor="middle">El servidor descifra el tramo de A, ve el texto y lo cifra de nuevo para B.</text>
+<text x="20" y="236" class="t t-s t-b" text-anchor="start">QUIC + clave de extremo a extremo (--clave)</text>
+<rect x="30" y="260" width="150" height="60" rx="6" class="c-fis" />
+<text x="105.0" y="288.0" class="t t-s t-b" text-anchor="middle">Extremo A</text>
+<text x="105.0" y="302.0" class="t t-xs t-m" text-anchor="middle">portátil, casa</text>
+<rect x="375" y="260" width="150" height="60" rx="6" class="c-apl" />
+<text x="450.0" y="288.0" class="t t-s t-b" text-anchor="middle">Servidor</text>
+<text x="450.0" y="302.0" class="t t-xs t-m" text-anchor="middle">chat.redes.example</text>
+<rect x="720" y="260" width="150" height="60" rx="6" class="c-fis" />
+<text x="795.0" y="288.0" class="t t-s t-b" text-anchor="middle">Extremo B</text>
+<text x="795.0" y="302.0" class="t t-xs t-m" text-anchor="middle">teléfono, red móvil</text>
+<line x1="180" y1="290" x2="375" y2="290" class="ln s-tra" style="stroke-width:3"/>
+<line x1="525" y1="290" x2="720" y2="290" class="ln s-tra" style="stroke-width:3"/>
+<text x="277" y="280" class="t t-s t-b k-tra" text-anchor="middle">QUIC: clave 1</text>
+<text x="622" y="280" class="t t-s t-b k-tra" text-anchor="middle">QUIC: clave 2</text>
+<line x1="105" y1="326" x2="105" y2="348" class="ln s-warm"/>
+<line x1="105" y1="348" x2="795" y2="348" class="ln s-warm" style="stroke-width:3"/>
+<line x1="795" y1="348" x2="795" y2="326" class="ln s-warm"/>
+<text x="450" y="342" class="t t-s t-b k-warm" text-anchor="middle">clave de A y B, que el servidor no conoce</text>
+<text x="450" y="368" class="t t-s" text-anchor="middle">El servidor reenvía bytes opacos: ve quién habla, cuándo y cuánto, no qué.</text>
+</svg></div><figcaption><b>Dos capas de cifrado distintas.</b> Arriba, solo QUIC: el extremo A y el servidor comparten una clave (QUIC 1) y el servidor y el extremo B otra (QUIC 2). El servidor descifra cada tramo y ve el texto. Abajo, con <code>--clave</code>: A y B comparten además una clave que el servidor no conoce, y cifran el mensaje antes de entregarlo a QUIC. El servidor reenvía bytes opacos: sabe quién habla, cuándo y cuánto, pero no qué.</figcaption></figure><div class="prose"><p>El <b>cifrado de extremo a extremo</b> (<i>end-to-end encryption</i>) es otra cosa: exige que A y B compartan una clave que el servidor <b>nunca conoce</b>. Con la opción <code>--clave "frase"</code>, el chat deriva una clave de la frase (con un hash SHA-256) y cifra cada mensaje con Fernet, un esquema de la biblioteca <code>cryptography</code>, antes de pasárselo a QUIC; el servidor reenvía un texto ilegible. Con la misma frase en los dos clientes, A y B leen los mensajes; sin ella, B ve un texto cifrado.</p><p>Ese ejemplo es didáctico y <b>no es seguro</b>: dos personas deben ponerse de acuerdo en una frase por otro medio, una frase se adivina más fácil que una clave aleatoria, no hay protección contra mensajes repetidos o reordenados, y la clave nunca se cambia. Los sistemas reales de mensajería (el protocolo de Signal y MLS, <i>Messaging Layer Security</i>) resuelven el acuerdo de claves entre los participantes, autentican a cada uno y renuevan las claves en cada mensaje. Eso es criptografía, y está en <a href="https://aaramirez.github.io/criptografia/temario.html" target="_blank" rel="noopener">Criptografía</a>. Aquí basta una regla: <b>QUIC protege el camino; el extremo a extremo protege del servidor</b>. Y el servidor del chat, <code>chat.redes.example</code>, seguirá viendo quién habla con quién y cuánto.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Corre el chat por QUIC en tu propio equipo</h3></div><p>Vas a crear un entorno virtual, instalar <code>aioquic</code> y abrir un servidor y dos clientes en <code>127.0.0.1</code>. Necesitas Python 3.9 o más reciente y tres terminales abiertas en la carpeta <code>redes/chat</code>. Guarda el programa de arriba como <code>chat_v4_quic.py</code>. Nada sale de tu equipo.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\Activate.ps1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install aioquic</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python chat_v4_quic.py certificado</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python chat_v4_quic.py servidor</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install aioquic</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python chat_v4_quic.py certificado</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python chat_v4_quic.py servidor</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>En la segunda y la tercera terminal, activa el entorno virtual y corre <code>python chat_v4_quic.py cliente</code> (es el mismo comando en todos los sistemas). Escribe en una y lee en la otra.</span></li><li><span>Cierra los dos clientes (línea vacía) y vuelve a abrirlos con <code>python chat_v4_quic.py cliente --clave frase-de-prueba</code> en uno y con <code>--clave otra</code> en el otro. Escribe de nuevo.</span></li><li><span>Para ver el tráfico, abre Wireshark en la interfaz de bucle local (<i>loopback</i>) con el filtro <code>udp.port == 4433</code> antes de abrir los clientes. Para detener todo, cierra los clientes con una línea vacía y el servidor con Ctrl+C.</span></li></ol><p><b>Qué observar:</b> con la misma clave, cada cliente lee los mensajes del otro; con claves distintas, ve texto cifrado. En Wireshark, el primer paquete es un <i>Initial</i> de al menos 1.200 bytes y el resto son datagramas UDP cuyo contenido no puedes leer: hay un solo flujo de ida y vuelta, sin saludo de tres vías visible. Aun sin <code>--clave</code>, el servidor imprime «entra» con la dirección de cada cliente: él sí ve a quién atiende.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Los flujos independientes deben tener pérdidas independientes. HTTP/1.1 usaba muchas conexiones TCP; HTTP/2 metió todo en una y descubrió que TCP bloquea todos los flujos por una sola pérdida; QUIC reparte los flujos <b>dentro de una conexión</b> y reconstruye cada uno en orden por separado. Para llegar ahí se tuvo que ir por UDP, porque cambiar TCP es imposible con tantos intermediarios, y cifrar casi todo, para que ningún intermediario vuelva a congelar el protocolo. El resultado cuesta dos RTT hasta el primer byte con 1-RTT (con RTT de 20 ms, 40 ms frente a 60 u 80), uno con 0-RTT, y deja la conexión viva cuando el teléfono cambia de red. Pero el cifrado de QUIC es de cada tramo: ver lo que dice el servidor exige otra clave, que el servidor no tenga.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué es el bloqueo en la cabeza de la fila de HTTP/2 y por qué no lo resuelve HTTP/2 mismo?</summary><p>Es que un segmento perdido detiene a todos los flujos que ya llegaron, porque TCP solo entrega bytes en orden. HTTP/2 multiplexa los flujos, pero debajo está un solo flujo TCP: quien resuelve el bloqueo es el transporte, con flujos independientes (QUIC).</p></details><details><summary>Con un RTT de 20 ms, ¿cuánto tardan hasta el primer byte TCP+TLS 1.2, TCP+TLS 1.3, QUIC y QUIC 0-RTT?</summary><p>80 ms (4 RTT), 60 ms (3 RTT), 40 ms (2 RTT) y 20 ms (1 RTT), sin contar el DNS.</p></details><details><summary>¿Por qué el 0-RTT es peligroso para un pago?</summary><p>Porque el primer vuelo se puede repetir: un atacante en el camino lo reenvía y el servidor lo ejecutaría dos veces. Solo debe usarse con solicitudes que se pueden repetir sin daño.</p></details><details><summary>¿Por qué QUIC va sobre UDP y cifra casi todo?</summary><p>Para no chocar con los intermediarios (NAT, cortafuegos) que asumen cómo es TCP, y para dejarles poco que mirar, de modo que no puedan congelar el protocolo (osificación).</p></details><details><summary>¿Cómo sobrevive una conexión QUIC al paso del Wi-Fi a la red móvil?</summary><p>Se identifica por un identificador de conexión y no por la pareja de direcciones. El servidor valida la ruta nueva con <code>PATH_CHALLENGE</code> y <code>PATH_RESPONSE</code>, y sigue.</p></details><details><summary>QUIC cifra el tramo del extremo A al servidor. ¿Puede el dueño del servidor leer los mensajes del chat?</summary><p>Sí: lo cifra QUIC cada tramo por separado y el servidor lo descifra. Para que no pueda, A y B deben cifrar además con una clave que el servidor no conozca.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo evita un servidor que se ejecute dos veces un 0-RTT repetido por un atacante (protección anti-repetición, <i>anti-replay</i>)?<small>Pista: busca «TLS 1.3 0-RTT anti-replay <a href="https://www.rfc-editor.org/rfc/rfc8446" target="_blank" rel="noopener">RFC 8446</a> section 8».</small></li><li>¿Por qué QUIC rota los identificadores de conexión al migrar y qué problema de privacidad evita?<small>Pista: busca «QUIC connection ID linkability NEW_CONNECTION_ID».</small></li><li>¿Qué es un ataque de amplificación y cómo lo limita QUIC antes de validar la dirección del cliente?<small>Pista: busca «QUIC anti-amplification limit three times».</small></li><li>¿Qué es MASQUE y qué permite hacer con HTTP/3?<small>Pista: busca «MASQUE CONNECT-UDP <a href="https://www.rfc-editor.org/rfc/rfc9298" target="_blank" rel="noopener">RFC 9298</a>».</small></li><li>¿Qué versiones de QUIC existen y cómo se negocia la versión?<small>Pista: busca «QUIC version negotiation <a href="https://www.rfc-editor.org/rfc/rfc8999" target="_blank" rel="noopener">RFC 8999</a> invariants».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc9000" target="_blank" rel="noopener">RFC 9000: QUIC, un transporte multiplexado y seguro sobre UDP <small>la especificación, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc9114" target="_blank" rel="noopener">RFC 9114: HTTP/3 <small>cómo HTTP usa los flujos de QUIC, en inglés</small></a><a class="vid" href="https://http3-explained.haxx.se/" target="_blank" rel="noopener">HTTP/3 explained, por Daniel Stenberg <small>el libro gratuito del autor de curl, en inglés (hay traducciones)</small></a><a class="vid" href="https://aioquic.readthedocs.io/en/latest/" target="_blank" rel="noopener">La documentación de aioquic <small>la biblioteca que usa el chat, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="10-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const NS='http://www.w3.org/2000/svg';
+const COL=['var(--c-apl)','var(--c-tra)','var(--c-red)'];
+const NR=3,NP=5;
+function modelo(modo,ran,rtt,perd){
+  const pk=[];
+  if(modo==='h1'){for(let r=0;r<NR;r++)for(let i=0;i<NP;i++)pk.push([r,i]);}
+  else{for(let i=0;i<NP;i++)for(let r=0;r<NR;r++)pk.push([r,i]);}
+  const lleg={};
+  pk.forEach((p,j)=>{let a=j*ran+rtt/2;if(perd&&p[0]===perd[0]&&p[1]===perd[1])a+=rtt;lleg[p]=a;});
+  const ent={};
+  if(modo!=='h3'){let m=0;pk.forEach(p=>{m=Math.max(m,lleg[p]);ent[p]=m;});}
+  else{for(let r=0;r<NR;r++){let m=0;for(let i=0;i<NP;i++){m=Math.max(m,lleg[[r,i]]);ent[[r,i]]=m;}}}
+  const fin=[0,1,2].map(r=>ent[[r,NP-1]]);
+  return {lleg,ent,fin};
+}
+function nf(x){return (Math.round(x*10)/10).toString().replace('.',',');}
+function el(n,a,t){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!==undefined)e.textContent=t;return e;}
+function calc(){
+  const rtt=+$('#q10l-rtt').value,ran=+$('#q10l-ran').value;
+  $('#q10l-rtt-o').textContent=rtt+' ms';$('#q10l-ran-o').textContent=nf(ran)+' ms';
+  const v=$('#q10l-perd').value,perd=v==='-'?null:v.split(',').map(Number);
+  const res={};
+  const modos=[['h1','HTTP/1.1, una conexión TCP'],['h2','HTTP/2 sobre TCP'],['h3','HTTP/3 sobre QUIC']];
+  modos.forEach(m=>{res[m[0]]=modelo(m[0],ran,rtt,perd);});
+  const base={};modos.forEach(m=>{base[m[0]]=modelo(m[0],ran,rtt,null);});
+  let tmax=0;modos.forEach(m=>{[0,1,2].forEach(r=>{tmax=Math.max(tmax,res[m[0]].fin[r]);});});
+  tmax=Math.ceil(tmax/10)*10+10;
+  const X0=70,AN=620,K=AN/tmax;
+  const svg=$('#q10l-svg');svg.innerHTML='';
+  modos.forEach((m,n)=>{
+    const top=14+n*168;
+    svg.appendChild(el('text',{x:10,y:top+4,class:'tit'},m[1]));
+    const R=res[m[0]];
+    for(let r=0;r<NR;r++){
+      const y=top+16+r*38;
+      svg.appendChild(el('text',{x:X0-10,y:y+19,'text-anchor':'end'},'ABC'[r]));
+      for(let i=0;i<NP;i++){
+        const xa=X0+R.lleg[[r,i]]*K,xe=X0+R.ent[[r,i]]*K;
+        if(xe-xa>1.5)svg.appendChild(el('rect',{x:xa,y:y+4,width:xe-xa,height:20,class:'espera'}));
+        const lost=perd&&perd[0]===r&&perd[1]===i;
+        const q=el('rect',{x:xe-6,y:y+4,width:12,height:20,rx:3,fill:COL[r]});
+        if(lost){q.setAttribute('class','perd');q.setAttribute('stroke','var(--warm)');}
+        svg.appendChild(q);
+      }
+      svg.appendChild(el('text',{x:X0+R.fin[r]*K+12,y:y+19},nf(R.fin[r])+' ms'));
+    }
+    const ye=top+16+3*38;
+    svg.appendChild(el('line',{x1:X0,y1:ye,x2:X0+AN,y2:ye,class:'eje'}));
+    const paso=tmax>120?40:tmax>60?20:10;
+    for(let t=0;t<=tmax;t+=paso){svg.appendChild(el('line',{x1:X0+t*K,y1:ye,x2:X0+t*K,y2:ye+4,class:'eje'}));svg.appendChild(el('text',{x:X0+t*K,y:ye+16,'text-anchor':'middle',class:'m'},t+' ms'));}
+  });
+  const f=k=>res[k].fin.map(nf).join(', ');
+  let m='Terminan A, B y C en: HTTP/1.1 <b>'+f('h1')+'</b> ms; HTTP/2 <b>'+f('h2')+'</b> ms; HTTP/3 <b>'+f('h3')+'</b> ms. ';
+  if(!perd)m+='Sin pérdida no hay nada que bloquear: HTTP/2 y HTTP/3 empatan. ';
+  else{
+    const quicLibres=[0,1,2].filter(r=>res.h3.fin[r]<res.h2.fin[r]-0.01&&r!==perd[0]).map(r=>'ABC'[r]);
+    if(quicLibres.length)m+='La pérdida está en '+'ABC'[perd[0]]+': con TCP detiene también a '+quicLibres.join(' y ')+' (llegaron, pero esperan en el búfer); con QUIC no los toca, ganan '+quicLibres.map(r=>nf(res.h2.fin['ABC'.indexOf(r)]-res.h3.fin['ABC'.indexOf(r)])+' ms').join(' y ')+'. ';
+    else m+='Aquí QUIC y TCP terminan igual: la pérdida cae en el último tramo del orden de envío y no hay nadie detrás a quien bloquear. ';
+    m+='Cada pérdida cuesta RTT = '+rtt+' ms al flujo que la sufre. ';
+  }
+  $('#q10l-out').innerHTML='<span>'+m+'</span>';
+}
+['#q10l-perd','#q10l-rtt','#q10l-ran'].forEach(id=>$(id).addEventListener('input',calc));
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="10-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const PIL=[
+ ['TCP + TLS 1.2',[['TCP',1,'var(--c-tra)'],['TLS 1.2',2,'var(--c-fis)'],['HTTP',1,'var(--c-apl)']]],
+ ['TCP + TLS 1.3',[['TCP',1,'var(--c-tra)'],['TLS 1.3',1,'var(--c-fis)'],['HTTP',1,'var(--c-apl)']]],
+ ['QUIC',[['QUIC + TLS',1,'var(--c-fis)'],['HTTP/3',1,'var(--c-apl)']]],
+ ['QUIC 0-RTT',[['HTTP/3',1,'var(--c-apl)']]]
+];
+const cont=$('#q10m-barras');
+cont.innerHTML=PIL.map((p,i)=>'<div class="q10m-fila"><span>'+p[0]+'</span><div class="q10m-pista" id="q10m-p'+i+'"></div><span class="q10m-val" id="q10m-v'+i+'"></span></div>').join('');
+function calc(){
+  const rtt=+$('#q10m-rtt').value,dns=+$('#q10m-dns').value;
+  $('#q10m-rtt-o').textContent=rtt+' ms';$('#q10m-dns-o').textContent=dns+' ms';
+  const tot=PIL.map(p=>p[1].reduce((a,s)=>a+s[1],0));
+  const max=4*rtt+dns;
+  PIL.forEach((p,i)=>{
+    let h='';
+    if(dns>0)h+='<div class="q10m-seg" style="width:'+(dns/max*100)+'%;background:var(--paper)">DNS</div>';
+    p[1].forEach(s=>{h+='<div class="q10m-seg" style="width:'+(s[1]*rtt/max*100)+'%;background:'+s[2]+'" title="'+s[0]+'">'+(s[1]*rtt/max>0.1?s[0]:'')+'</div>';});
+    $('#q10m-p'+i).innerHTML=h;
+    $('#q10m-v'+i).textContent=tot[i]+' RTT = '+(tot[i]*rtt+dns)+' ms';
+  });
+  const ahorro=tot[0]*rtt-tot[2]*rtt,ahorro0=tot[0]*rtt-tot[3]*rtt;
+  let m='A '+rtt+' ms de RTT el primer byte llega en <b>'+(tot[0]*rtt+dns)+'</b>, <b>'+(tot[1]*rtt+dns)+'</b>, <b>'+(tot[2]*rtt+dns)+'</b> y <b>'+(tot[3]*rtt+dns)+'</b> ms. QUIC ahorra '+ahorro+' ms frente a TCP + TLS 1.2 y el 0-RTT, '+ahorro0+' ms. ';
+  if(rtt<=5)m+='Con un RTT tan corto los viajes casi no cuentan: la diferencia pasa a ser de decenas de milisegundos en vez de cientos. ';
+  else if(rtt>=100)m+='Con un RTT largo, cada viaje que se evita pesa mucho: es donde QUIC se nota más (redes móviles, otro continente, satélite). ';
+  if(dns>0)m+='La consulta DNS ('+dns+' ms) se paga antes en los cuatro casos; el 0-RTT no la evita. ';
+  $('#q10m-out').innerHTML='<span>'+m+'</span>';
+  raiz.querySelectorAll('[data-rtt]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.rtt===rtt)));
+}
+raiz.querySelectorAll('[data-rtt]').forEach(b=>b.addEventListener('click',()=>{$('#q10m-rtt').value=b.dataset.rtt;calc();}));
+['#q10m-rtt','#q10m-dns'].forEach(id=>$(id).addEventListener('input',calc));
+calc();
+})();
+</script>
+</body>
+</html>

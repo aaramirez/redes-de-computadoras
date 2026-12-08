@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BGP · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="bgp">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 06 DE 14</span><h1>BGP: el enrutamiento entre las redes que forman Internet</h1><p class="lede">Internet no es una red: es decenas de miles de redes de empresas, universidades, operadores y nubes que se ponen de acuerdo para que un paquete cruce varias de ellas. Ninguna manda sobre las demás, no se tienen confianza y no quieren contarse sus secretos comerciales. El protocolo que las une se llama BGP y, a diferencia del capítulo anterior, no busca el camino más corto: busca el que cada red permite que se use. Este capítulo explica cómo se anuncia un prefijo, cómo decide un router entre varios caminos, por qué las relaciones entre clientes, pares y proveedores hacen que el sistema converja, y qué ocurre cuando alguien anuncia lo que no es suyo.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Sistemas autónomos y la jerarquía de Internet: tránsito, <i>peering</i> y puntos de intercambio</h2><div class="prose"><p>El mensaje del chat sale del portátil, cruza la red de Fibra Ejemplo y, en el punto de intercambio de la ciudad, pasa a la red de Nube Ejemplo, donde vive el servidor. En ese cruce cambió de <b>sistema autónomo</b> (<i>Autonomous System</i>, AS): una red, o un conjunto de redes, bajo una sola administración y una sola política de enrutamiento, identificada con un número de 32 bits (el <b>ASN</b>, <i>Autonomous System Number</i>, número de sistema autónomo). Fibra Ejemplo es el <b>AS64500</b> y Nube Ejemplo, el <b>AS64501</b>. Son números del rango reservado para documentación (64496 a 64511, <a href="https://www.rfc-editor.org/rfc/rfc5398" target="_blank" rel="noopener">RFC 5398</a>); los de verdad se reparten por los registros regionales (<b>LACNIC</b>, <i>Latin America and Caribbean Network Information Centre</i>, el de América Latina y el Caribe), y cada uno de los más de 80.000 sistemas autónomos que existen tiene el suyo.</p><p>Dentro de un AS manda el protocolo de pasarela interior (<i>Interior Gateway Protocol</i>, IGP) del capítulo 5. Entre sistemas autónomos manda <b>BGP</b> (<i>Border Gateway Protocol</i>, protocolo de pasarela de frontera, versión 4 en el <a href="https://www.rfc-editor.org/rfc/rfc4271" target="_blank" rel="noopener">RFC 4271</a>), el único protocolo de enrutamiento entre dominios que se usa hoy.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en las aerolíneas. Dentro de una aerolínea, el jefe de operaciones decide los vuelos para minimizar costos: eso es un IGP. Entre aerolíneas no hay jefe común. Cada una anuncia a cuáles ciudades puede llevarte y a qué precio, pero no por cuáles escalas ni con qué aviones, y firma acuerdos: «tus pasajeros en mis vuelos, y los míos en los tuyos» (<i>peering</i>), «yo te vendo vuelos a cualquier destino» (tránsito). Y cada una decide con quién le conviene conectarte, no necesariamente por el camino más corto.</p></div><div class="prose"><p>Los sistemas autónomos se relacionan de dos formas comerciales:</p><ul><li><b>Tránsito</b> (<i>transit</i>): un cliente paga a un proveedor para que lo lleve a todo Internet y lleve el tráfico del resto hasta él. Fibra Ejemplo compra tránsito a dos proveedores, Tránsito Alfa (AS64496) y Tránsito Regional (AS64498).</li><li><b><i>Peering</b></i> (conexión de pares): dos redes intercambian entre sí, gratis, el tráfico de sus propios clientes, y nada más. Fibra Ejemplo y Nube Ejemplo son pares en el <b>punto de intercambio</b> (<i>Internet eXchange Point</i>, IXP) de la ciudad, el IX-CE: un switch Ethernet en Centro donde muchas redes llevan un cable y pueden conectarse entre sí por una sola conexión física. La relación comercial entre operadores, con sus precios y sus contratos, está en <a href="https://aaramirez.github.io/telco/14-anatomia-de-una-red-de-operador.html" target="_blank" rel="noopener">Cómo funciona un telco</a>; aquí interesa lo que de ella se vuelve reglas en el protocolo.</li></ul><p>El Internet de juguete de este capítulo tiene diez sistemas autónomos: dos tránsitos de primer nivel (Alfa y Beta, pares entre sí, que no pagan tránsito a nadie), un tránsito regional (Regional, cliente de Alfa), Cable Vecino (cliente de Beta y par de Regional), Otro Operador (<code>otro-operador.example</code>, cliente de Beta), la Red Móvil que usa el extremo B (cliente de Alfa), una Universidad (<code>universidad.example</code>, cliente de Fibra Ejemplo), un pequeño Hosting (AS64504, cliente de Regional), Fibra Ejemplo y Nube Ejemplo.</p></div><figure class="fig fig-arquitectura" id="06-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 470" style="min-width:800px" role="img" aria-label="Mapa de diez sistemas autónomos del Internet de juguete. Arriba, los tránsitos Alfa (AS64496) y Beta (AS64497), que son pares. Debajo de Alfa: Tránsito Regional (AS64498) y Red Móvil (AS64502). Debajo de Beta: Cable Vecino (AS64505), Otro Operador (AS64499) y Nube Ejemplo (AS64501). Regional y Cable Vecino son pares. Fibra Ejemplo (AS64500) es cliente de Regional y de Alfa, y es par de Nube Ejemplo y de Otro Operador en el punto de intercambio IX-CE. La Universidad (AS64503) es cliente de Fibra Ejemplo y Hosting Pequeño (AS64504), de Regional." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a6a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a6a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a6a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a6a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a6a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a6a-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >DIEZ SISTEMAS AUTÓNOMOS: CLIENTES, PROVEEDORES Y PARES</text>
+<path d="M210.0 85.0 Q410.0 30.0 610.0 85.0" class="ln ln-d" style="stroke-width:2.2"/>
+<line x1="110.0" y1="190.0" x2="210.0" y2="85.0" class="ln" style="stroke-width:1.6"/>
+<text x="175.0" y="117.75" class="t t-xs t-m" text-anchor="middle" >▲</text>
+<line x1="270.0" y1="300.0" x2="110.0" y2="190.0" class="ln" style="stroke-width:1.6"/>
+<text x="166.0" y="224.5" class="t t-xs t-m" text-anchor="middle" >▲</text>
+<line x1="270.0" y1="300.0" x2="210.0" y2="85.0" class="ln" style="stroke-width:1.6"/>
+<text x="231.0" y="156.25" class="t t-xs t-m" text-anchor="middle" >▲</text>
+<line x1="770.0" y1="190.0" x2="610.0" y2="85.0" class="ln" style="stroke-width:1.6"/>
+<text x="666.0" y="117.75" class="t t-xs t-m" text-anchor="middle" >▲</text>
+<line x1="640.0" y1="190.0" x2="610.0" y2="85.0" class="ln" style="stroke-width:1.6"/>
+<text x="620.5" y="117.75" class="t t-xs t-m" text-anchor="middle" >▲</text>
+<line x1="370.0" y1="190.0" x2="210.0" y2="85.0" class="ln" style="stroke-width:1.6"/>
+<text x="266.0" y="117.75" class="t t-xs t-m" text-anchor="middle" >▲</text>
+<line x1="270.0" y1="400.0" x2="270.0" y2="300.0" class="ln" style="stroke-width:1.6"/>
+<text x="270.0" y="331.0" class="t t-xs t-m" text-anchor="middle" >▲</text>
+<line x1="110.0" y1="300.0" x2="110.0" y2="190.0" class="ln" style="stroke-width:1.6"/>
+<text x="110.0" y="224.5" class="t t-xs t-m" text-anchor="middle" >▲</text>
+<line x1="520.0" y1="190.0" x2="610.0" y2="85.0" class="ln" style="stroke-width:1.6"/>
+<text x="578.5" y="117.75" class="t t-xs t-m" text-anchor="middle" >▲</text>
+<path d="M520.0 190.0 Q315.0 135.0 110.0 190.0" class="ln ln-d" style="stroke-width:2.2"/>
+<rect x="544" y="280" width="72" height="30" rx="6" class="c-fis" />
+<text x="580" y="299" class="t t-s t-b" text-anchor="middle" >IX-CE</text>
+<line x1="544" y1="295" x2="326" y2="300" class="ln ln-d" style="stroke-width:2.2"/>
+<line x1="580" y1="280" x2="640" y2="211" class="ln ln-d" style="stroke-width:2.2"/>
+<line x1="600" y1="280" x2="770" y2="211" class="ln ln-d" style="stroke-width:2.2"/>
+<rect x="154.0" y="64.0" width="112" height="42" rx="8" class="c-tra" />
+<text x="210.0" y="82.0" class="t t-s t-b" text-anchor="middle" >Tránsito Alfa</text>
+<text x="210.0" y="97.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64496</text>
+<rect x="554.0" y="64.0" width="112" height="42" rx="8" class="c-tra" />
+<text x="610.0" y="82.0" class="t t-s t-b" text-anchor="middle" >Tránsito Beta</text>
+<text x="610.0" y="97.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64497</text>
+<rect x="54.0" y="169.0" width="112" height="42" rx="8" class="caja" />
+<text x="110.0" y="187.0" class="t t-s t-b" text-anchor="middle" >Tránsito Regional</text>
+<text x="110.0" y="202.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64498</text>
+<rect x="584.0" y="169.0" width="112" height="42" rx="8" class="caja" />
+<text x="640.0" y="187.0" class="t t-s t-b" text-anchor="middle" >Otro Operador</text>
+<text x="640.0" y="202.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64499</text>
+<rect x="214.0" y="279.0" width="112" height="42" rx="8" class="c-red" />
+<text x="270.0" y="297.0" class="t t-s t-b" text-anchor="middle" >Fibra Ejemplo</text>
+<text x="270.0" y="312.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64500</text>
+<rect x="714.0" y="169.0" width="112" height="42" rx="8" class="c-apl" />
+<text x="770.0" y="187.0" class="t t-s t-b" text-anchor="middle" >Nube Ejemplo</text>
+<text x="770.0" y="202.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64501</text>
+<rect x="314.0" y="169.0" width="112" height="42" rx="8" class="caja" />
+<text x="370.0" y="187.0" class="t t-s t-b" text-anchor="middle" >Red Móvil</text>
+<text x="370.0" y="202.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64502</text>
+<rect x="214.0" y="379.0" width="112" height="42" rx="8" class="caja" />
+<text x="270.0" y="397.0" class="t t-s t-b" text-anchor="middle" >Universidad</text>
+<text x="270.0" y="412.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64503</text>
+<rect x="54.0" y="279.0" width="112" height="42" rx="8" class="c-fis" />
+<text x="110.0" y="297.0" class="t t-s t-b" text-anchor="middle" >Hosting Pequeño</text>
+<text x="110.0" y="312.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64504</text>
+<rect x="464.0" y="169.0" width="112" height="42" rx="8" class="caja" />
+<text x="520.0" y="187.0" class="t t-s t-b" text-anchor="middle" >Cable Vecino</text>
+<text x="520.0" y="202.0" class="t t-xs t-mono t-m" text-anchor="middle" >AS64505</text>
+<text x="40" y="445" class="t t-xs t-m" text-anchor="start" >▲ apunta al proveedor (el cliente paga). Línea punteada: pares (se intercambian tráfico de sus clientes sin pagarse). Violeta: tránsitos de nivel alto.</text>
+<text x="40" y="462" class="t t-xs t-m" text-anchor="start" >Azul: Fibra Ejemplo (AS64500). Rosa: Nube Ejemplo (AS64501). Naranja: Hosting Pequeño (AS64504), el que más adelante anunciará lo que no es suyo.</text>
+</svg></div><figcaption><b>Diez sistemas autónomos y sus relaciones.</b> Un triángulo apuntando hacia arriba marca «cliente → proveedor». Las líneas punteadas son pares. Alfa y Beta son pares entre sí y están arriba: no tienen proveedor. Fibra Ejemplo tiene dos proveedores (Alfa y Regional) y dos pares en el punto de intercambio IX-CE (Nube Ejemplo y Otro Operador), y le vende tránsito a la Universidad. El pequeño Hosting, abajo a la izquierda, es el que más adelante anunciará un prefijo que no le pertenece.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira quién anuncia tu dirección pública y por qué caminos de sistemas autónomos llega</h3></div><p>Vas a averiguar con una API (<i>Application Programming Interface</i>, interfaz de programación de aplicaciones) pública de RIPEstat, de solo lectura, qué prefijo y qué sistema autónomo anuncian una dirección y qué caminos de AS ven los colectores de rutas hasta él. Para tu propia dirección pública, primero la obtienes y luego la consultas. El comando <code>curl</code> (en Windows, <code>curl.exe</code>) viene con Windows 10 y posteriores, con macOS y con Linux; el tercer comando usa Python 3, que ya usaste en el capítulo 5.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -s https://api.ipify.org</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl.exe -s "https://stat.ripe.net/data/network-info/data.json?resource=1.1.1.1"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -c "import json,urllib.request as u; d=json.load(u.urlopen('https://stat.ripe.net/data/bgp-state/data.json?resource=1.1.1.0/24')); [print(*r['path']) for r in d['data']['bgp_state'][:8]]"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -s https://api.ipify.org</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>curl -s "https://stat.ripe.net/data/network-info/data.json?resource=1.1.1.1"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python3 -c "import json,urllib.request as u; d=json.load(u.urlopen('https://stat.ripe.net/data/bgp-state/data.json?resource=1.1.1.0/24')); [print(*r['path']) for r in d['data']['bgp_state'][:8]]"</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>El primer comando imprime tu dirección pública. Vuelve a ejecutar el segundo cambiando <code>1.1.1.1</code> por ella.</span></li><li><span>Busca en la respuesta los campos <code>prefix</code> y <code>asns</code>. En el tercer comando cambia <code>1.1.1.0/24</code> por tu prefijo: imprime ocho caminos de sistemas autónomos.</span></li><li><span>Con el número del AS, abre <code>https://stat.ripe.net/AS&lt;número&gt;</code> o <code>https://bgp.he.net/AS&lt;número&gt;</code> en el navegador.</span></li></ol><p><b>Qué observar:</b> el prefijo que anuncia tu operador (su largo, entre <code>/12</code> y <code>/24</code>, dice qué tan grande es el bloque) y su número de sistema autónomo. Cada línea del tercer comando es un camino de AS que ve un colector de rutas distinto, con el vecino de ese colector a la izquierda y, a la derecha, el AS que origina tu prefijo: el número anterior al último es un proveedor o un par de tu operador, y la longitud de la línea es el largo del <code>AS_PATH</code>. Cuenta cuántos vecinos distintos aparecen justo antes del origen y compáralos con la lista de vecinos de la página del AS: son los proveedores y pares con los que se conecta. Si estás tras un CGNAT (<i>Carrier-Grade NAT</i>, la traducción de direcciones de red a escala de operador), la dirección que ves es la del pool del operador, no la de tu casa. Con <code>1.1.1.1</code> verás el prefijo <code>1.1.1.0/24</code> anunciado por el AS13335.</p></div></section>
+<section><h2>Vector de caminos: cómo el <code>AS_PATH</code> evita los bucles</h2><div class="prose"><p>El capítulo 5 mostró que el vector distancia puede contar hasta el infinito. BGP lo resuelve con una idea simple: en lugar de anunciar solo una distancia, cada anuncio lleva <b>el camino completo</b>, la lista de sistemas autónomos que atraviesa. Por eso se llama protocolo de <b>vector de caminos</b> (<i>path vector</i>). El atributo que lo lleva es el <code>AS_PATH</code>.</p><p>Cada sistema autónomo que reenvía un anuncio le agrega su propio número al principio. Nube Ejemplo anuncia su prefijo <code>203.0.113.0/24</code> con <code>AS_PATH</code> vacío; al salir de su red, el camino queda <code>64501</code>; al pasar por Beta (AS64497), <code>64497 64501</code>; por Alfa, <code>64496 64497 64501</code>; por Regional, <code>64498 64496 64497 64501</code>. Quien recibe el anuncio ve toda la secuencia, de izquierda a derecha, desde el vecino que se lo dio hasta el origen. La regla anti-bucle es una línea: <b>un router que ve su propio número de AS en el camino descarta el anuncio</b>, porque ese anuncio ya pasó por su red y regresaría a ella.</p></div><figure class="fig fig-flujo" id="06-diagrama-2"><div class="lienzo"><svg viewBox="0 0 1000 380" style="min-width:920px" role="img" aria-label="Propagación del anuncio de 203.0.113.0/24 desde Nube Ejemplo. Beta recibe el camino 64501. Alfa recibe 64497 64501. Regional recibe 64496 64497 64501. Fibra Ejemplo recibe 64498 64496 64497 64501 de su proveedor Regional, además del camino directo 64501 por el par Nube Ejemplo. Si Fibra Ejemplo intentara reenviar la ruta a Regional, Regional vería su propio AS64498 en el camino y la descartaría." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a6c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a6c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a6c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a6c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a6c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a6c-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >EL AS_PATH CRECE UN NÚMERO EN CADA SALTO Y SU PROPIA LISTA EVITA LOS BUCLES</text>
+<rect x="30" y="70" width="140" height="50" rx="8" class="c-apl" />
+<text x="100" y="92" class="t t-s t-b" text-anchor="middle" >Nube Ejemplo</text>
+<text x="100" y="108" class="t t-xs t-mono t-m" text-anchor="middle" >AS64501</text>
+<text x="100" y="150" class="t t-xs t-m" text-anchor="middle" >origina</text>
+<text x="100" y="168" class="t t-xs t-mono t-b" text-anchor="middle" >AS_PATH vacío</text>
+<rect x="230" y="70" width="140" height="50" rx="8" class="c-tra" />
+<text x="300" y="92" class="t t-s t-b" text-anchor="middle" >Tránsito Beta</text>
+<text x="300" y="108" class="t t-xs t-mono t-m" text-anchor="middle" >AS64497</text>
+<text x="300" y="150" class="t t-xs t-m" text-anchor="middle" >recibe</text>
+<text x="300" y="168" class="t t-xs t-mono t-b" text-anchor="middle" >64501</text>
+<line x1="174" y1="95" x2="228" y2="95" class="ln s-red" style="stroke-width:2" marker-end="url(#a6c-red)"/>
+<text x="200" y="85" class="t t-xs" text-anchor="middle" >UPDATE</text>
+<rect x="430" y="70" width="140" height="50" rx="8" class="c-tra" />
+<text x="500" y="92" class="t t-s t-b" text-anchor="middle" >Tránsito Alfa</text>
+<text x="500" y="108" class="t t-xs t-mono t-m" text-anchor="middle" >AS64496</text>
+<text x="500" y="150" class="t t-xs t-m" text-anchor="middle" >recibe</text>
+<text x="500" y="168" class="t t-xs t-mono t-b" text-anchor="middle" >64497 64501</text>
+<line x1="374" y1="95" x2="428" y2="95" class="ln s-red" style="stroke-width:2" marker-end="url(#a6c-red)"/>
+<text x="400" y="85" class="t t-xs" text-anchor="middle" >UPDATE</text>
+<rect x="630" y="70" width="140" height="50" rx="8" class="caja" />
+<text x="700" y="92" class="t t-s t-b" text-anchor="middle" >Tránsito Regional</text>
+<text x="700" y="108" class="t t-xs t-mono t-m" text-anchor="middle" >AS64498</text>
+<text x="700" y="150" class="t t-xs t-m" text-anchor="middle" >recibe</text>
+<text x="700" y="168" class="t t-xs t-mono t-b" text-anchor="middle" >64496 64497 64501</text>
+<line x1="574" y1="95" x2="628" y2="95" class="ln s-red" style="stroke-width:2" marker-end="url(#a6c-red)"/>
+<text x="600" y="85" class="t t-xs" text-anchor="middle" >UPDATE</text>
+<rect x="830" y="70" width="140" height="50" rx="8" class="c-red" />
+<text x="900" y="92" class="t t-s t-b" text-anchor="middle" >Fibra Ejemplo</text>
+<text x="900" y="108" class="t t-xs t-mono t-m" text-anchor="middle" >AS64500</text>
+<text x="900" y="150" class="t t-xs t-m" text-anchor="middle" >recibe</text>
+<text x="900" y="168" class="t t-xs t-mono t-b" text-anchor="middle" >64498 64496 64497 64501</text>
+<line x1="774" y1="95" x2="828" y2="95" class="ln s-red" style="stroke-width:2" marker-end="url(#a6c-red)"/>
+<text x="800" y="85" class="t t-xs" text-anchor="middle" >UPDATE</text>
+<text x="500" y="215" class="t t-s" text-anchor="middle" >Fibra Ejemplo también recibe 203.0.113.0/24 por el par Nube Ejemplo, en el IX-CE: AS_PATH «64501» (un solo salto).</text>
+<rect x="40" y="245" width="920" height="100" rx="8" class="caja" />
+<text x="60" y="270" class="t t-s t-b" text-anchor="start" >Prevención de bucles</text>
+<text x="60" y="292" class="t t-xs" text-anchor="start" >Un router que recibe una ruta cuyo AS_PATH ya contiene su propio número de sistema autónomo la descarta.</text>
+<text x="60" y="310" class="t t-xs" text-anchor="start" >Si Fibra Ejemplo (64500) devolviera el anuncio a Regional (64498), este vería «64500 64498 64496 …»: su propio 64498 aparece, y lo rechaza.</text>
+<text x="60" y="328" class="t t-xs t-m" text-anchor="start" >Por eso BGP no necesita un número de saltos máximo ni la cuenta al infinito: el camino completo es la prueba.</text>
+</svg></div><figcaption><b>Cómo crece el <code>AS_PATH</code> a medida que el anuncio de <code>203.0.113.0/24</code> cruza Internet.</b> Cada AS que reenvía un anuncio se pone al inicio del camino. Fibra Ejemplo recibe la ruta por su proveedor Regional con cuatro sistemas autónomos y por el par Nube Ejemplo con uno solo. Si por error devolviera el anuncio a Regional, Regional vería su propio AS64498 en la lista y lo descartaría.</figcaption></figure><div class="prose"><p>La unidad de información de BGP es el <b>prefijo</b> (<i>prefix</i>, el del capítulo 4, escrito según <b>CIDR</b>, <i>Classless Inter-Domain Routing</i>, enrutamiento entre dominios sin clases). Un router BGP anuncia «puedo entregar los paquetes para este prefijo» y adjunta atributos: el <code>AS_PATH</code>, el <b><code>NEXT_HOP</code></b> (la dirección del router a quien mandar el tráfico), preferencias y etiquetas. Es una conversación entre dos routers vecinos, y en eso difiere de <b>OSPF</b> (<i>Open Shortest Path First</i>, primero el camino más corto) y de <b>RIP</b> (<i>Routing Information Protocol</i>, protocolo de información de enrutamiento), los del capítulo 5: <b>no hay descubrimiento</b>. Se configuran a mano los vecinos (qué router habla con cuál) y su relación. La conversación va sobre una conexión <b>TCP</b> (<i>Transmission Control Protocol</i>) al puerto 179 (a diferencia de los <i>Hello</i> de OSPF y de las actualizaciones de RIP), de modo que BGP no se preocupa por retransmitir: TCP lo hace.</p></div><figure class="fig fig-flujo" id="06-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 600" style="min-width:860px" role="img" aria-label="Diagrama de secuencia de una sesión eBGP entre R-C de Fibra Ejemplo (AS64500, 192.0.2.10) y el router de borde de Nube Ejemplo (AS64501, 192.0.2.20) en el IX-CE. 1, saludo de tres vías de TCP al puerto 179. 2 y 3, mensajes OPEN con el número de sistema autónomo, el tiempo de espera de 90 segundos y el identificador de router. 4 y 5, KEEPALIVE de confirmación. 6, UPDATE de Fibra Ejemplo que anuncia 198.51.100.0/24 con AS_PATH 64500. 7, UPDATE de Nube Ejemplo que anuncia 203.0.113.0/24 con AS_PATH 64501. Después, KEEPALIVE cada 30 segundos y NOTIFICATION si hay un error." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a6b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a6b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a6b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a6b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a6b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a6b-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >UNA SESIÓN EBGP: DE TCP AL INTERCAMBIO DE RUTAS</text>
+<rect x="165.0" y="36" width="190" height="44" rx="6" class="c-red" />
+<text x="260.0" y="55.0" class="t t-s t-b" text-anchor="middle" >R-C (Fibra Ejemplo)</text>
+<text x="260.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >AS64500 · 192.0.2.10</text>
+<line x1="260" y1="80" x2="260" y2="580" class="vida"/>
+<rect x="605.0" y="36" width="190" height="44" rx="6" class="c-apl" />
+<text x="700.0" y="55.0" class="t t-s t-b" text-anchor="middle" >Borde de Nube Ejemplo</text>
+<text x="700.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >AS64501 · 192.0.2.20</text>
+<line x1="700" y1="80" x2="700" y2="580" class="vida"/>
+<line x1="264" y1="110" x2="696" y2="110" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a6b-tra)"/>
+<text x="480.0" y="102" class="t t-s t-b k-tra" text-anchor="middle" >① TCP SYN, SYN-ACK, ACK</text>
+<text x="480.0" y="126" class="t t-xs t-mono" text-anchor="middle" >conexión al puerto 179</text>
+<text x="160" y="114" class="t t-xs t-b" text-anchor="end" >Connect</text>
+<text x="800" y="114" class="t t-xs t-b" text-anchor="start" >Active</text>
+<line x1="264" y1="170" x2="696" y2="170" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a6b-red)"/>
+<text x="480.0" y="162" class="t t-s t-b k-red" text-anchor="middle" >② OPEN</text>
+<text x="480.0" y="186" class="t t-xs t-mono" text-anchor="middle" >AS 64500 · tiempo de espera 90 s · ID 10.255.0.1</text>
+<text x="160" y="174" class="t t-xs t-b" text-anchor="end" >OpenSent</text>
+<line x1="696" y1="230" x2="264" y2="230" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a6b-red)"/>
+<text x="480.0" y="222" class="t t-s t-b k-red" text-anchor="middle" >③ OPEN</text>
+<text x="480.0" y="246" class="t t-xs t-mono" text-anchor="middle" >AS 64501 · tiempo de espera 90 s · ID 192.0.2.20</text>
+<text x="800" y="234" class="t t-xs t-b" text-anchor="start" >OpenSent</text>
+<line x1="264" y1="290" x2="696" y2="290" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a6b-enl)"/>
+<text x="480.0" y="282" class="t t-s t-b k-enl" text-anchor="middle" >④ KEEPALIVE</text>
+<text x="480.0" y="306" class="t t-xs t-mono" text-anchor="middle" >acepto los parámetros</text>
+<text x="160" y="294" class="t t-xs t-b" text-anchor="end" >OpenConfirm</text>
+<line x1="696" y1="350" x2="264" y2="350" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a6b-enl)"/>
+<text x="480.0" y="342" class="t t-s t-b k-enl" text-anchor="middle" >⑤ KEEPALIVE</text>
+<text x="480.0" y="366" class="t t-xs t-mono" text-anchor="middle" >acepto los parámetros</text>
+<text x="160" y="354" class="t t-xs t-b" text-anchor="end" >Established</text>
+<text x="800" y="354" class="t t-xs t-b" text-anchor="start" >Established</text>
+<line x1="264" y1="410" x2="696" y2="410" class="ln s-apl" style="stroke-width:1.8" marker-end="url(#a6b-apl)"/>
+<text x="480.0" y="402" class="t t-s t-b k-apl" text-anchor="middle" >⑥ UPDATE</text>
+<text x="480.0" y="426" class="t t-xs t-mono" text-anchor="middle" >198.51.100.0/24 · AS_PATH 64500 · NEXT_HOP 192.0.2.10</text>
+<line x1="696" y1="470" x2="264" y2="470" class="ln s-apl" style="stroke-width:1.8" marker-end="url(#a6b-apl)"/>
+<text x="480.0" y="462" class="t t-s t-b k-apl" text-anchor="middle" >⑦ UPDATE</text>
+<text x="480.0" y="486" class="t t-xs t-mono" text-anchor="middle" >203.0.113.0/24 · AS_PATH 64501 · NEXT_HOP 192.0.2.20</text>
+<text x="480" y="520" class="t t-xs" text-anchor="middle" >Después: KEEPALIVE cada 30 s. Si pasan 90 s sin oír nada, la sesión se cae y se retiran las rutas.</text>
+<text x="480" y="540" class="t t-xs" text-anchor="middle" >Un error en un mensaje produce una NOTIFICATION y cierra la sesión.</text>
+<text x="480" y="566" class="t t-xs t-m" text-anchor="middle" >Las rutas llegan solo por UPDATE; no hay petición ni consulta.</text>
+</svg></div><figcaption><b>Una sesión eBGP entre <code>R-C</code> de Fibra Ejemplo y el borde de Nube Ejemplo, en el IX-CE.</b> Se abre una conexión TCP; cada router envía un <b>OPEN</b> (abre la sesión y negocia parámetros) con su número de sistema autónomo, su tiempo de espera y su identificador; los dos se confirman con <b>KEEPALIVE</b> (confirma que el vecino sigue vivo) y quedan en estado <i>Established</i>. Desde ahí intercambian <b>UPDATE</b> (anuncia prefijos nuevos o retira los que ya no existen): cada uno anuncia sus prefijos con su <code>AS_PATH</code>. Un KEEPALIVE cada 30 segundos mantiene viva la sesión; si pasan 90 sin oír nada, se declara caída y se retiran todas las rutas que vinieron de ese vecino.</figcaption></figure><div class="prose"><p>Hay cuatro tipos de mensajes: los tres de la figura, OPEN, UPDATE y KEEPALIVE, y <b>NOTIFICATION</b>, que informa un error y cierra la sesión. BGP envía solo los cambios, no repite la tabla: tras la sesión inicial, el tráfico de un router estable es mínimo. La tabla completa de Internet tiene del orden de un millón de prefijos IPv4 (cap. 4), y cada router de borde la recibe por UPDATE y la guarda. Un cambio puede tardar minutos en estabilizarse: los routers esperan un tiempo mínimo entre anuncios (30 segundos entre vecinos externos, según el RFC), y mientras el mundo converge, algunos exploran caminos peores antes de descubrir que ya no hay ninguno.</p></div></section>
+<section><h2>El proceso de decisión de BGP y sus atributos</h2><div class="prose"><p>Un router suele recibir varias rutas al mismo prefijo, de vecinos distintos. En el capítulo 5, el criterio era uno: el costo mínimo. BGP tiene una <b>lista ordenada de criterios</b>, y se detiene en el primero que desempata. Los principales:</p><ol class="steps"><li><span><b>Mayor preferencia local</b> (<i>local preference</i>, <code>LOCAL_PREF</code>). Es un valor que pone el propio operador a cada ruta que recibe. Es donde se escribe la política de negocio.</span></li><li><span><b>Menor largo del <code>AS_PATH</code></b>: menos sistemas autónomos atravesados.</span></li><li><span><b>Menor origen</b>, un atributo que casi siempre empata.</span></li><li><span><b>Menor MED</b> (<i>Multi-Exit Discriminator</i>): una sugerencia que un vecino da sobre por cuál de sus enlaces prefiere recibir el tráfico.</span></li><li><span><b>Una ruta aprendida por eBGP antes que una por iBGP</b>: sacar el paquete de la red cuanto antes.</span></li><li><span><b>Menor costo del IGP hasta el <code>NEXT_HOP</code></b>: la «papa caliente» (<i>hot potato</i>), entregar el tráfico al vecino por el punto más cercano.</span></li><li><span><b>Menor identificador de router</b>: el desempate final.</span></li></ol></div><figure class="fig fig-comparacion" id="06-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:880px" role="img" aria-label="Proceso de decisión de BGP aplicado a las tres rutas que Fibra Ejemplo recibe para 203.0.113.0/24. Ruta A, por el par Nube Ejemplo: preferencia local 200, AS_PATH 64501. Ruta B, por el proveedor Alfa: preferencia local 100, AS_PATH 64496 64497 64501. Ruta C, por el proveedor Regional: preferencia local 100, AS_PATH 64498 64496 64497 64501. El primer criterio, la preferencia local, ya elige la ruta A. A la derecha, la lista de criterios en orden." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a6d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a6d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a6d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a6d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a6d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a6d-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >EL PROCESO DE DECISIÓN: TRES RUTAS AL MISMO PREFIJO, EL PRIMER CRITERIO DECIDE</text>
+<text x="20" y="60" class="t t-xs t-b t-m" text-anchor="start" >Ruta</text>
+<text x="260" y="60" class="t t-xs t-b t-m" text-anchor="start" >AS_PATH</text>
+<text x="440" y="60" class="t t-xs t-b t-m" text-anchor="start" >Pref. local</text>
+<text x="530" y="60" class="t t-xs t-b t-m" text-anchor="start" >Largo</text>
+<rect x="14" y="72" width="590" height="46" rx="6" class="c-enl" />
+<text x="24" y="92" class="t t-s t-b" text-anchor="start" >A · por Nube Ejemplo (par)</text>
+<text x="24" y="108" class="t t-xs t-m" text-anchor="start" >ganadora</text>
+<text x="260" y="100" class="t t-xs t-mono" text-anchor="start" >64501</text>
+<text x="440" y="100" class="t t-s t-b t-mono" text-anchor="start" >200</text>
+<text x="540" y="100" class="t t-s t-mono" text-anchor="start" >1</text>
+<rect x="14" y="128" width="590" height="46" rx="6" class="caja" />
+<text x="24" y="148" class="t t-s t-b" text-anchor="start" >B · por Alfa (proveedor)</text>
+<text x="24" y="164" class="t t-xs t-m" text-anchor="start" >descartada en el paso 1</text>
+<text x="260" y="156" class="t t-xs t-mono" text-anchor="start" >64496 64497 64501</text>
+<text x="440" y="156" class="t t-s t-b t-mono" text-anchor="start" >100</text>
+<text x="540" y="156" class="t t-s t-mono" text-anchor="start" >3</text>
+<rect x="14" y="184" width="590" height="46" rx="6" class="caja" />
+<text x="24" y="204" class="t t-s t-b" text-anchor="start" >C · por Regional (proveedor)</text>
+<text x="24" y="220" class="t t-xs t-m" text-anchor="start" >descartada en el paso 1</text>
+<text x="260" y="212" class="t t-xs t-mono" text-anchor="start" >64498 64496 64497 64501</text>
+<text x="440" y="212" class="t t-s t-b t-mono" text-anchor="start" >100</text>
+<text x="540" y="212" class="t t-s t-mono" text-anchor="start" >4</text>
+<rect x="630" y="60" width="320" height="44" rx="6" class="c-fis" />
+<text x="642" y="78" class="t t-xs t-b" text-anchor="start" >1. Mayor preferencia local (LOCAL_PREF)</text>
+<text x="642" y="94" class="t t-xs t-m" text-anchor="start" >política: cliente 300 &gt; par 200 &gt; proveedor 100</text>
+<rect x="630" y="112" width="320" height="44" rx="6" class="caja" />
+<text x="642" y="130" class="t t-xs t-b" text-anchor="start" >2. Menor largo del AS_PATH</text>
+<text x="642" y="146" class="t t-xs t-m" text-anchor="start" >menos sistemas autónomos atravesados</text>
+<rect x="630" y="164" width="320" height="44" rx="6" class="caja" />
+<text x="642" y="182" class="t t-xs t-b" text-anchor="start" >3. Menor origen (IGP &lt; EGP &lt; incompleto)</text>
+<text x="642" y="198" class="t t-xs t-m" text-anchor="start" >casi siempre empata</text>
+<rect x="630" y="216" width="320" height="44" rx="6" class="caja" />
+<text x="642" y="234" class="t t-xs t-b" text-anchor="start" >4. Menor MED</text>
+<text x="642" y="250" class="t t-xs t-m" text-anchor="start" >solo entre rutas del mismo vecino AS</text>
+<rect x="630" y="268" width="320" height="44" rx="6" class="caja" />
+<text x="642" y="286" class="t t-xs t-b" text-anchor="start" >5. eBGP antes que iBGP</text>
+<text x="642" y="302" class="t t-xs t-m" text-anchor="start" >la salida más cercana del AS</text>
+<rect x="630" y="320" width="320" height="44" rx="6" class="caja" />
+<text x="642" y="338" class="t t-xs t-b" text-anchor="start" >6. Menor costo IGP hasta el NEXT_HOP</text>
+<text x="642" y="354" class="t t-xs t-m" text-anchor="start" >«papa caliente»: sacar el paquete cuanto antes</text>
+<rect x="630" y="372" width="320" height="44" rx="6" class="caja" />
+<text x="642" y="390" class="t t-xs t-b" text-anchor="start" >7. Menor identificador de router</text>
+<text x="642" y="406" class="t t-xs t-m" text-anchor="start" >desempate final</text>
+<text x="14" y="280" class="t t-s t-b" text-anchor="start" >Con la política, el criterio 1 ya decide: la ruta A gana aunque no fuera la más corta.</text>
+<text x="14" y="304" class="t t-xs" text-anchor="start" >Si Nube Ejemplo dejara de ser par en el IX-CE, B y C empatarían en el criterio 1 (100) y ganaría la más corta, B.</text>
+<text x="14" y="328" class="t t-xs t-m" text-anchor="start" >El criterio 1 es del operador (lo asigna su política al recibir); el 2 en adelante depende del anuncio.</text>
+<text x="14" y="366" class="t t-s t-b" text-anchor="start" >Otros atributos que viajan en cada UPDATE:</text>
+<text x="14" y="388" class="t t-xs" text-anchor="start" >NEXT_HOP: la dirección del router al que se debe mandar el tráfico.</text>
+<text x="14" y="408" class="t t-xs" text-anchor="start" >COMMUNITIES: etiquetas que el operador pone para aplicar políticas (por ejemplo, «no exportar»).</text>
+<text x="14" y="428" class="t t-xs" text-anchor="start" >MED: sugerencia a un vecino de por cuál de sus enlaces entrar.</text>
+<text x="14" y="448" class="t t-xs" text-anchor="start" >AS_PATH: la lista de sistemas autónomos atravesados, con repeticiones si alguien las agrega para «alargar» un camino (prepending).</text>
+</svg></div><figcaption><b>El proceso de decisión aplicado a tres rutas.</b> <code>R-C</code> recibe tres rutas para <code>203.0.113.0/24</code>: por el par Nube Ejemplo (camino de 1 AS), por el proveedor Alfa (3) y por el proveedor Regional (4). La preferencia local, que escribe el operador (cliente 300, par 200, proveedor 100), elimina a las dos de proveedor en el primer paso. A la derecha, los criterios en orden.</figcaption></figure><div class="prose"><p>El ejemplo resume el principio del capítulo: el camino que gana es el que <b>permite la política</b>, no el más corto. Y aquí la política es comercial. Una ruta de un cliente trae ingresos: conviene usarla. Una de un par es gratis. Una de un proveedor cuesta dinero cada byte. Por eso la preferencia local sube para el cliente y baja para el proveedor.</p><p>El operador también tiene otras palancas, aparte de aceptar o preferir: <b>alargar un camino</b> (<i>AS path prepending</i>) repitiendo su número para desalentar el uso de un enlace, marcar rutas con <b>comunidades</b> (<i>communities</i>, etiquetas que le dicen a otro AS cómo tratarlas) y, con el MED, sugerir. Esa libertad es lo que hace a BGP potente, y también lo que lo hace frágil: la corrección de la tabla depende de que miles de operadores configuren bien sus filtros.</p></div></section>
+<section><h2>Las políticas de Gao y Rexford: clientes, pares y proveedores, y por qué así converge</h2><div class="prose"><p>En 2001, Lixin Gao y Jennifer Rexford demostraron algo notable: si cada AS sigue <b>dos reglas simples</b>, que son las que el negocio ya le sugiere, el enrutamiento global converge, sin coordinación central. Las reglas, en lenguaje de operador:</p><ul><li><b>Preferir.</b> Entre varias rutas al mismo prefijo, preferir la de un cliente a la de un par y esta a la de un proveedor (la preferencia local del párrafo anterior).</li><li><b>Exportar.</b> A un cliente, le anuncias todas las rutas que conoces. A un par o a un proveedor, solo anuncias las de tus <b>clientes</b> (y las tuyas). Nunca le regalas tránsito a quien no te paga: no le dices a un proveedor lo que aprendiste de otro proveedor, ni a un par lo que aprendiste de otro par.</li></ul><div class="tbl"><table><thead><tr><th>La ruta se aprendió de…</th><th>Se anuncia a clientes</th><th>Se anuncia a pares</th><th>Se anuncia a proveedores</th></tr></thead><tbody><tr><td>un cliente (o es propia)</td><td>sí</td><td>sí</td><td>sí</td></tr><tr><td>un par</td><td>sí</td><td>no</td><td>no</td></tr><tr><td>un proveedor</td><td>sí</td><td>no</td><td>no</td></tr></tbody></table></div><p>La consecuencia es que todo camino es de forma «sube, cruza una vez y baja» (<i>valley-free</i>, sin valles): sube por proveedores, cruza a lo sumo un enlace entre pares y baja hacia clientes. Nunca baja para volver a subir, porque eso sería un cliente prestando tránsito a sus proveedores. Y si, además, no hay un ciclo en la cadena de proveedores (nadie es, indirectamente, proveedor de sí mismo), Gao y Rexford demostraron que BGP converge a un estado estable. La estructura comercial de Internet, que es un árbol más o menos jerárquico, es lo que le da estabilidad. Sin esas reglas, no hay garantía: un conjunto de políticas arbitrarias puede oscilar para siempre.</p></div><div class="lab" id="06-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un Internet de diez sistemas autónomos: cambia las relaciones (cliente, par, proveedor) y mira qué caminos se anuncian y cuáles se eligen</h3></div><p class="hint">Elige el sistema autónomo que origina el prefijo y desde cuál lo miras: la tabla muestra la ruta que elige cada uno, su <code>AS_PATH</code> y de quién la aprendió, y el mapa resalta el camino. Cambia la política a «sin política» y mira a Tránsito Regional pasar de un proveedor a usar a su cliente Fibra Ejemplo como tránsito gratis entre sus dos proveedores. Después, en el desplegable de relaciones, convierte a Fibra Ejemplo y a Nube Ejemplo de pares en cliente y proveedor, y mira cómo cambia lo que ve cada uno.</p><style>
+
+[id="06-lab-1"] .bgp-rels{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 14px;margin:8px 0}
+[id="06-lab-1"] .bgp-rels label{display:flex;justify-content:space-between;gap:8px;font:500 .8rem var(--f-display);align-items:center}
+[id="06-lab-1"] .bgp-rels select{font-size:.78rem;max-width:190px}
+</style>
+<div class="opciones">
+  <label>Prefijo originado por
+    <select id="bgp1-org"></select>
+  </label>
+  <label>Mirar desde
+    <select id="bgp1-obs"></select>
+  </label>
+  <label>Política
+    <select id="bgp1-pol"><option value="gr">Relaciones comerciales (Gao y Rexford)</option><option value="nada">Sin política: solo el camino más corto</option></select>
+  </label>
+</div>
+<details><summary>Relaciones entre sistemas autónomos (cámbialas)</summary><div class="bgp-rels" id="bgp1-rels"></div><button type="button" id="bgp1-rst">Restaurar las relaciones originales</button></details>
+<div style="overflow-x:auto"><svg class="bgp-svg" id="bgp1-svg" viewBox="0 0 800 410" role="img" aria-label="Mapa de diez sistemas autónomos. Las líneas continuas unen a un cliente con su proveedor, que está más arriba; las punteadas unen pares. El camino elegido por el sistema que se observa hacia el origen del prefijo se resalta en naranja."></svg></div>
+<div class="bgp-leyenda" aria-hidden="true"><span><i style="background:var(--c-red-s);border-color:var(--c-red)"></i>origen del prefijo</span><span><i style="background:var(--card);border-color:var(--warm)"></i>camino elegido por quien observa</span><span>▲ marca de cliente a proveedor</span><span>punteada: pares</span></div>
+<div style="overflow-x:auto"><table class="bgp-t" aria-label="Ruta elegida por cada sistema autónomo"><thead><tr><th>Sistema autónomo</th><th>AS_PATH elegido</th><th>Aprendida de</th><th>Preferencia local</th></tr></thead><tbody id="bgp1-tb"></tbody></table></div>
+<p class="hint">Con relaciones comerciales, un AS prefiere la ruta de un cliente (le pagan) a la de un par (gratis) y a la de un proveedor (paga), y solo anuncia a sus pares y proveedores rutas de sus clientes. Cambia el origen a <code>AS64500</code> o el observador a <code>Tránsito Regional</code>, y alterna la política para ver cuándo el camino elegido deja de ser el más corto.</p>
+<div class="readout texto" id="bgp1-out" aria-live="polite"></div></div><div class="prose"><p>Con el AS_PATH visible y las reglas de exportación, surge también una consecuencia incómoda: <b>no toda red alcanza a toda otra por todos los caminos físicos</b>. Si Fibra Ejemplo y Otro Operador son pares, Otro Operador no puede usar a Fibra Ejemplo para llegar a Nube Ejemplo. Y un AS puede quedar desconectado de otro si ninguna política lo permite, aunque exista un cable.</p></div></section>
+<section><h2>iBGP y eBGP: llevar las rutas externas dentro de la red</h2><div class="prose"><p>BGP tiene dos modos. <b>eBGP</b> (<i>external BGP</i>) corre entre routers de sistemas autónomos distintos: la sesión del IX-CE entre <code>R-C</code> y el router de borde de Nube Ejemplo. <b>iBGP</b> (<i>internal BGP</i>) corre entre routers del mismo sistema autónomo y sirve para repartir por dentro lo que se aprendió por fuera: si <code>R-C</code> conoce la ruta a <code>203.0.113.0/24</code>, <code>R-B</code>, el router que sirve a la casa de Bellavista, también tiene que enterarse.</p><p>En Fibra Ejemplo, tres routers tienen sesiones eBGP: <code>R-C</code> con el IX-CE (Nube Ejemplo y Otro Operador), <code>R-D</code> con Regional y <code>R-E</code> con Alfa. Los ocho routers de la red troncal hablan iBGP entre sí, usando sus direcciones de <i>loopback</i> (<code>10.255.0.1</code> a <code>10.255.0.8</code>). Esas direcciones no pertenecen a ningún enlace sino al propio router, y por eso la sesión no se cae si un enlace falla: el IGP del capítulo 5 le encuentra otro camino. <b>BGP no reemplaza al IGP: lo necesita.</b> El IGP lleva a los routers hasta el <code>NEXT_HOP</code> de cada ruta externa, y BGP lleva los prefijos.</p><p>Hay una regla de iBGP que parece rara y tiene una razón: <b>un router no reenvía a otro vecino iBGP una ruta que aprendió de un vecino iBGP</b>, porque dentro de un AS el <code>AS_PATH</code> no cambia, y por tanto no habría cómo detectar un bucle. La consecuencia es que todos los routers de borde necesitan una sesión con todos los demás, una <b>malla completa</b> (<i>full mesh</i>) de n(n−1)/2 sesiones: 28 para ocho routers, casi 5.000 para cien. La solución es un <b>reflector de rutas</b> (<i>route reflector</i>, <a href="https://www.rfc-editor.org/rfc/rfc4456" target="_blank" rel="noopener">RFC 4456</a>): un router que sí puede reenviar lo que aprende de uno de sus clientes a los demás. Con <code>R-V</code> como reflector, los ocho routers necesitan 7 sesiones, no 28.</p><p>Otro detalle: cuando <code>R-C</code> pasa una ruta externa a sus vecinos iBGP, el <code>NEXT_HOP</code> sería la dirección del router de Nube Ejemplo en el IX-CE, que los demás routers no saben alcanzar. Por eso se configura <i>next-hop-self</i>: <code>R-C</code> se pone a sí mismo, con su <i>loopback</i> <code>10.255.0.1</code>, como siguiente salto, y los demás lo alcanzan por el IGP.</p></div><figure class="fig fig-arquitectura" id="06-diagrama-5"><div class="lienzo"><svg viewBox="0 0 1200 620" style="min-width:1000px" role="img" aria-label="Sesiones BGP dentro y fuera de Fibra Ejemplo. R-C tiene sesiones eBGP con el IX-CE (Nube Ejemplo y Otro Operador), R-D con Tránsito Regional y R-E con Tránsito Alfa. Los ocho routers de la red troncal forman sesiones iBGP entre sus direcciones de loopback 10.255.0.N: con malla completa serían 28 sesiones; con R-V como reflector de rutas son 7, una con cada uno de los demás routers. Las rutas externas se llevan al interior en cuatro pasos: R-C las aprende por eBGP, se pone como siguiente salto con su loopback, las manda por iBGP a R-V, que las refleja a los demás, y cada router llega a R-C por el IGP." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a6e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a6e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a6e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a6e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a6e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a6e-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >EBGP EN LA FRONTERA, IBGP POR DENTRO: UN REFLECTOR DE RUTAS EN LUGAR DE 28 SESIONES</text>
+<text x="20" y="50" class="t t-xs t-m" text-anchor="start" >Rosa: sesiones eBGP (entre sistemas autónomos). Verde: sesiones iBGP hacia el reflector R-V.</text>
+<line x1="550" y1="360" x2="350" y2="140" class="ln s-enl" style="stroke-width:2.2"/>
+<line x1="550" y1="360" x2="550" y2="200" class="ln s-enl" style="stroke-width:2.2"/>
+<line x1="550" y1="360" x2="870" y2="140" class="ln s-enl" style="stroke-width:2.2"/>
+<line x1="550" y1="360" x2="730" y2="280" class="ln s-enl" style="stroke-width:2.2"/>
+<line x1="550" y1="360" x2="390" y2="300" class="ln s-enl" style="stroke-width:2.2"/>
+<line x1="550" y1="360" x2="430" y2="460" class="ln s-enl" style="stroke-width:2.2"/>
+<line x1="550" y1="360" x2="750" y2="460" class="ln s-enl" style="stroke-width:2.2"/>
+<rect x="25" y="268" width="170" height="64" rx="8" class="c-fis" />
+<text x="110" y="290" class="t t-s t-b" text-anchor="middle" >IX-CE</text>
+<text x="110" y="306" class="t t-xs t-m" text-anchor="middle" >Nube Ejemplo AS64501</text>
+<text x="110" y="320" class="t t-xs t-m" text-anchor="middle" >Otro Operador AS64499</text>
+<rect x="100" y="540" width="170" height="44" rx="8" class="c-apl" />
+<text x="185" y="558" class="t t-s t-b" text-anchor="middle" >Tránsito Regional</text>
+<text x="185" y="574" class="t t-xs t-m" text-anchor="middle" >AS64498</text>
+<rect x="800" y="550" width="170" height="44" rx="8" class="c-apl" />
+<text x="885" y="568" class="t t-s t-b" text-anchor="middle" >Tránsito Alfa</text>
+<text x="885" y="584" class="t t-xs t-m" text-anchor="middle" >AS64496</text>
+<line x1="195" y1="300" x2="390" y2="300" class="ln s-apl" style="stroke-width:3.4"/>
+<line x1="185" y1="540" x2="430" y2="460" class="ln s-apl" style="stroke-width:3.4"/>
+<line x1="885" y1="550" x2="750" y2="460" class="ln s-apl" style="stroke-width:3.4"/>
+<rect x="312" y="120" width="76" height="40" rx="8" class="c-red" />
+<text x="350" y="137" class="t t-s t-b" text-anchor="middle" >R-P</text>
+<text x="350" y="152" class="t t-xs t-mono t-m" text-anchor="middle" >10.255.0.2</text>
+<rect x="512" y="180" width="76" height="40" rx="8" class="c-red" />
+<text x="550" y="197" class="t t-s t-b" text-anchor="middle" >R-M</text>
+<text x="550" y="212" class="t t-xs t-mono t-m" text-anchor="middle" >10.255.0.3</text>
+<rect x="832" y="120" width="76" height="40" rx="8" class="c-red" />
+<text x="870" y="137" class="t t-s t-b" text-anchor="middle" >R-B</text>
+<text x="870" y="152" class="t t-xs t-mono t-m" text-anchor="middle" >10.255.0.8</text>
+<rect x="692" y="260" width="76" height="40" rx="8" class="c-red" />
+<text x="730" y="277" class="t t-s t-b" text-anchor="middle" >R-R</text>
+<text x="730" y="292" class="t t-xs t-mono t-m" text-anchor="middle" >10.255.0.6</text>
+<rect x="352" y="280" width="76" height="40" rx="8" class="c-red" />
+<text x="390" y="297" class="t t-s t-b" text-anchor="middle" >R-C</text>
+<text x="390" y="312" class="t t-xs t-mono t-m" text-anchor="middle" >10.255.0.1</text>
+<rect x="494" y="340" width="112" height="40" rx="8" class="c-fis" />
+<text x="550" y="357" class="t t-s t-b" text-anchor="middle" >R-V · reflector</text>
+<text x="550" y="372" class="t t-xs t-mono t-m" text-anchor="middle" >10.255.0.4</text>
+<rect x="392" y="440" width="76" height="40" rx="8" class="c-red" />
+<text x="430" y="457" class="t t-s t-b" text-anchor="middle" >R-D</text>
+<text x="430" y="472" class="t t-xs t-mono t-m" text-anchor="middle" >10.255.0.5</text>
+<rect x="712" y="440" width="76" height="40" rx="8" class="c-red" />
+<text x="750" y="457" class="t t-s t-b" text-anchor="middle" >R-E</text>
+<text x="750" y="472" class="t t-xs t-mono t-m" text-anchor="middle" >10.255.0.7</text>
+<text x="930" y="130" class="t t-s t-b" text-anchor="start" >n routers con malla completa:</text>
+<text x="930" y="150" class="t t-xs t-mono" text-anchor="start" >n(n−1)/2 = 28 sesiones iBGP</text>
+<text x="930" y="180" class="t t-s t-b" text-anchor="start" >con un reflector de rutas:</text>
+<text x="930" y="200" class="t t-xs t-mono" text-anchor="start" >n−1 = 7 sesiones</text>
+<text x="930" y="240" class="t t-s t-b" text-anchor="start" >Una ruta externa, paso a paso</text>
+<text x="930" y="262" class="t t-xs" text-anchor="start" >① R-C la aprende por eBGP en el IX-CE.</text>
+<text x="930" y="282" class="t t-xs" text-anchor="start" >② R-C se pone como NEXT_HOP (next-hop-self,</text>
+<text x="946" y="298" class="t t-xs" text-anchor="start" >su loopback 10.255.0.1) y la manda por</text>
+<text x="946" y="314" class="t t-xs" text-anchor="start" >iBGP a R-V.</text>
+<text x="930" y="334" class="t t-xs" text-anchor="start" >③ R-V, el reflector, la refleja a los otros</text>
+<text x="946" y="350" class="t t-xs" text-anchor="start" >routers; un iBGP común no lo haría, porque</text>
+<text x="946" y="366" class="t t-xs" text-anchor="start" >el AS_PATH no cambia dentro del AS.</text>
+<text x="930" y="386" class="t t-xs" text-anchor="start" >④ Cada router llega a 10.255.0.1 por el IGP</text>
+<text x="946" y="402" class="t t-xs" text-anchor="start" >del capítulo 5 y reenvía por ahí.</text>
+</svg></div><figcaption><b>BGP dentro y fuera de Fibra Ejemplo.</b> Los trazos rosa son sesiones eBGP con otros sistemas autónomos, en tres puntos de la red troncal: el IX-CE (en <code>R-C</code>), Regional (en <code>R-D</code>) y Alfa (en <code>R-E</code>). Los trazos verdes son sesiones iBGP: todos los routers hablan con <code>R-V</code>, que hace de reflector de rutas, y así se evitan 21 de las 28 sesiones de una malla completa. A la derecha, en cuatro pasos, cómo una ruta externa aprendida por <code>R-C</code> llega a todos los routers.</figcaption></figure></section>
+<section><h2>Secuestro de prefijos y fugas de rutas: incidentes reales y RPKI como defensa</h2><div class="prose"><p>BGP se diseñó cuando los operadores se conocían entre sí, y <b>confía en lo que le dicen sus vecinos</b>: no verifica que quien anuncia un prefijo sea su dueño. Un error o un ataque puede producir dos tipos de daño.</p><p>Un <b>secuestro de prefijo</b> (<i>prefix hijack</i>) ocurre cuando un AS anuncia un prefijo que no le pertenece. Como el router elige primero por el prefijo más largo (capítulo 4), el truco más eficaz es anunciar uno <b>más específico</b>: si Nube Ejemplo anuncia <code>203.0.113.0/24</code> y Hosting Pequeño anuncia <code>203.0.113.0/25</code> y <code>203.0.113.128/25</code>, todos los routers que reciban los anuncios del segundo mandarán el tráfico hacia Hosting Pequeño, sin importar la preferencia local ni el largo del camino. Esto no es teoría:</p><ul><li>El 24 de febrero de 2008, un operador de Pakistán que quería bloquear YouTube dentro de su país anunció por error hacia afuera un prefijo <code>/24</code> contenido en el <code>/22</code> de YouTube. Su proveedor lo propagó y, en minutos, buena parte de Internet mandaba sus visitas a YouTube a Pakistán. El servicio quedó inaccesible durante cerca de dos horas, hasta que YouTube anunció prefijos aún más específicos y los operadores filtraron el anuncio.</li><li>En abril de 2018, un sistema autónomo anunció prefijos de un servicio de DNS (<i>Domain Name System</i>, sistema de nombres de dominio) de Amazon y respondió con direcciones falsas para engañar a un servicio de billeteras de criptomonedas; los atacantes robaron fondos de usuarios.</li></ul><p>Una <b>fuga de rutas</b> (<i>route leak</i>, <a href="https://www.rfc-editor.org/rfc/rfc7908" target="_blank" rel="noopener">RFC 7908</a>) es el caso opuesto: el anuncio es verdadero pero se envió donde no debía, rompiendo las reglas de exportación de Gao y Rexford. En el mundo real ocurre cuando un cliente que tiene dos proveedores reenvía lo que aprendió de uno hacia el otro, y por esa vía queda atravesado por tráfico que no puede cargar: el cliente, de pronto, parece un tránsito muy barato y atrae todo. Así pasó el 24 de junio de 2019, según el análisis de Cloudflare: un proveedor regional de Pensilvania usaba un «optimizador de BGP», un producto que parte los prefijos en otros más específicos, y se los anunció a un cliente; ese cliente tenía un segundo proveedor, un gran operador de tránsito, que no filtraba y propagó las rutas a todo Internet. Por ser más específicas, atrajeron tráfico que no podían cargar, y Cloudflare midió en el peor momento una pérdida de cerca del 15 % de su tráfico global. Otro tipo de incidente no es un ataque ni una fuga, sino un error de configuración: el 4 de octubre de 2021 un cambio de configuración en los routers de una gran red social retiró las rutas hacia sus propios servidores de nombres DNS y sacó de Internet a la empresa y a sus servicios: según las mediciones de Cloudflare, el nombre <code>facebook.com</code> dejó de resolverse hacia las 15:50 UTC y volvió hacia las 21:20, unas cinco horas y media después.</p></div><figure class="fig fig-mapa" id="06-diagrama-6"><div class="lienzo"><svg viewBox="0 0 1120 340" style="min-width:1000px" role="img" aria-label="Tres mapas de los diez sistemas autónomos, coloreados según adónde llega el tráfico hacia 203.0.113.10. Sin ataque, todo llega al servidor de Nube Ejemplo. Cuando Hosting Pequeño anuncia dos prefijos /25 más específicos y nadie valida RPKI, ocho de ocho sistemas autónomos mandan su tráfico al atacante. Si Tránsito Regional, el proveedor de Hosting Pequeño, valida RPKI, descarta el anuncio inválido y ninguno se desvía." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a6f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a6f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a6f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a6f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a6f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a6f-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >UN SECUESTRO DE PREFIJO: QUIÉN ENVÍA SU TRÁFICO ADÓNDE</text>
+<rect x="8" y="44" width="360" height="270" rx="10" class="caja" />
+<text x="188" y="66" class="t t-s t-b" text-anchor="middle" >Sin ataque</text>
+<line x1="92.8" y1="107.8" x2="268.8" y2="107.8" class="ln ln-d"/>
+<line x1="48.8" y1="154.0" x2="92.8" y2="107.8" class="ln"/>
+<line x1="119.2" y1="202.4" x2="48.8" y2="154.0" class="ln"/>
+<line x1="119.2" y1="202.4" x2="92.8" y2="107.8" class="ln"/>
+<line x1="339.2" y1="154.0" x2="268.8" y2="107.8" class="ln"/>
+<line x1="282.0" y1="154.0" x2="268.8" y2="107.8" class="ln"/>
+<line x1="119.2" y1="202.4" x2="339.2" y2="154.0" class="ln ln-d"/>
+<line x1="119.2" y1="202.4" x2="282.0" y2="154.0" class="ln ln-d"/>
+<line x1="163.2" y1="154.0" x2="92.8" y2="107.8" class="ln"/>
+<line x1="119.2" y1="246.4" x2="119.2" y2="202.4" class="ln"/>
+<line x1="48.8" y1="202.4" x2="48.8" y2="154.0" class="ln"/>
+<line x1="229.2" y1="154.0" x2="268.8" y2="107.8" class="ln"/>
+<line x1="229.2" y1="154.0" x2="48.8" y2="154.0" class="ln ln-d"/>
+<rect x="67.8" y="93.8" width="50" height="28" rx="6" class="c-enl" />
+<text x="92.8" y="106.8" class="t t-xs t-b" text-anchor="middle" >Alfa</text>
+<text x="92.8" y="117.8" class="t t-xs t-mono t-m" text-anchor="middle" >64496</text>
+<rect x="243.8" y="93.8" width="50" height="28" rx="6" class="c-enl" />
+<text x="268.8" y="106.8" class="t t-xs t-b" text-anchor="middle" >Beta</text>
+<text x="268.8" y="117.8" class="t t-xs t-mono t-m" text-anchor="middle" >64497</text>
+<rect x="23.799999999999997" y="140.0" width="50" height="28" rx="6" class="c-enl" />
+<text x="48.8" y="153.0" class="t t-xs t-b" text-anchor="middle" >Region.</text>
+<text x="48.8" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64498</text>
+<rect x="257.0" y="140.0" width="50" height="28" rx="6" class="c-enl" />
+<text x="282.0" y="153.0" class="t t-xs t-b" text-anchor="middle" >Otro Op.</text>
+<text x="282.0" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64499</text>
+<rect x="94.2" y="188.4" width="50" height="28" rx="6" class="c-enl" />
+<text x="119.2" y="201.4" class="t t-xs t-b" text-anchor="middle" >Fibra</text>
+<text x="119.2" y="212.4" class="t t-xs t-mono t-m" text-anchor="middle" >64500</text>
+<rect x="314.2" y="140.0" width="50" height="28" rx="6" class="c-red" />
+<text x="339.2" y="153.0" class="t t-xs t-b" text-anchor="middle" >Nube</text>
+<text x="339.2" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64501</text>
+<rect x="138.2" y="140.0" width="50" height="28" rx="6" class="c-enl" />
+<text x="163.2" y="153.0" class="t t-xs t-b" text-anchor="middle" >Móvil</text>
+<text x="163.2" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64502</text>
+<rect x="94.2" y="232.4" width="50" height="28" rx="6" class="c-enl" />
+<text x="119.2" y="245.4" class="t t-xs t-b" text-anchor="middle" >Univ.</text>
+<text x="119.2" y="256.4" class="t t-xs t-mono t-m" text-anchor="middle" >64503</text>
+<rect x="23.799999999999997" y="188.4" width="50" height="28" rx="6" class="c-apl" />
+<text x="48.8" y="201.4" class="t t-xs t-b" text-anchor="middle" >Hosting</text>
+<text x="48.8" y="212.4" class="t t-xs t-mono t-m" text-anchor="middle" >64504</text>
+<rect x="204.2" y="140.0" width="50" height="28" rx="6" class="c-enl" />
+<text x="229.2" y="153.0" class="t t-xs t-b" text-anchor="middle" >Cable</text>
+<text x="229.2" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64505</text>
+<text x="188" y="302" class="t t-xs t-b" text-anchor="middle" >los 8 llegan al servidor legítimo</text>
+<rect x="374" y="44" width="360" height="270" rx="10" class="caja" />
+<text x="554" y="66" class="t t-s t-b" text-anchor="middle" >Dos /25 sin RPKI</text>
+<line x1="458.8" y1="107.8" x2="634.8" y2="107.8" class="ln ln-d"/>
+<line x1="414.8" y1="154.0" x2="458.8" y2="107.8" class="ln"/>
+<line x1="485.2" y1="202.4" x2="414.8" y2="154.0" class="ln"/>
+<line x1="485.2" y1="202.4" x2="458.8" y2="107.8" class="ln"/>
+<line x1="705.2" y1="154.0" x2="634.8" y2="107.8" class="ln"/>
+<line x1="648.0" y1="154.0" x2="634.8" y2="107.8" class="ln"/>
+<line x1="485.2" y1="202.4" x2="705.2" y2="154.0" class="ln ln-d"/>
+<line x1="485.2" y1="202.4" x2="648.0" y2="154.0" class="ln ln-d"/>
+<line x1="529.2" y1="154.0" x2="458.8" y2="107.8" class="ln"/>
+<line x1="485.2" y1="246.4" x2="485.2" y2="202.4" class="ln"/>
+<line x1="414.8" y1="202.4" x2="414.8" y2="154.0" class="ln"/>
+<line x1="595.2" y1="154.0" x2="634.8" y2="107.8" class="ln"/>
+<line x1="595.2" y1="154.0" x2="414.8" y2="154.0" class="ln ln-d"/>
+<rect x="433.8" y="93.8" width="50" height="28" rx="6" class="c-fis" />
+<text x="458.8" y="106.8" class="t t-xs t-b" text-anchor="middle" >Alfa</text>
+<text x="458.8" y="117.8" class="t t-xs t-mono t-m" text-anchor="middle" >64496</text>
+<rect x="609.8" y="93.8" width="50" height="28" rx="6" class="c-fis" />
+<text x="634.8" y="106.8" class="t t-xs t-b" text-anchor="middle" >Beta</text>
+<text x="634.8" y="117.8" class="t t-xs t-mono t-m" text-anchor="middle" >64497</text>
+<rect x="389.8" y="140.0" width="50" height="28" rx="6" class="c-fis" />
+<text x="414.8" y="153.0" class="t t-xs t-b" text-anchor="middle" >Region.</text>
+<text x="414.8" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64498</text>
+<rect x="623.0" y="140.0" width="50" height="28" rx="6" class="c-fis" />
+<text x="648.0" y="153.0" class="t t-xs t-b" text-anchor="middle" >Otro Op.</text>
+<text x="648.0" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64499</text>
+<rect x="460.2" y="188.4" width="50" height="28" rx="6" class="c-fis" />
+<text x="485.2" y="201.4" class="t t-xs t-b" text-anchor="middle" >Fibra</text>
+<text x="485.2" y="212.4" class="t t-xs t-mono t-m" text-anchor="middle" >64500</text>
+<rect x="680.2" y="140.0" width="50" height="28" rx="6" class="c-red" />
+<text x="705.2" y="153.0" class="t t-xs t-b" text-anchor="middle" >Nube</text>
+<text x="705.2" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64501</text>
+<rect x="504.20000000000005" y="140.0" width="50" height="28" rx="6" class="c-fis" />
+<text x="529.2" y="153.0" class="t t-xs t-b" text-anchor="middle" >Móvil</text>
+<text x="529.2" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64502</text>
+<rect x="460.2" y="232.4" width="50" height="28" rx="6" class="c-fis" />
+<text x="485.2" y="245.4" class="t t-xs t-b" text-anchor="middle" >Univ.</text>
+<text x="485.2" y="256.4" class="t t-xs t-mono t-m" text-anchor="middle" >64503</text>
+<rect x="389.8" y="188.4" width="50" height="28" rx="6" class="c-apl" />
+<text x="414.8" y="201.4" class="t t-xs t-b" text-anchor="middle" >Hosting</text>
+<text x="414.8" y="212.4" class="t t-xs t-mono t-m" text-anchor="middle" >64504</text>
+<rect x="570.2" y="140.0" width="50" height="28" rx="6" class="c-fis" />
+<text x="595.2" y="153.0" class="t t-xs t-b" text-anchor="middle" >Cable</text>
+<text x="595.2" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64505</text>
+<text x="554" y="302" class="t t-xs t-b" text-anchor="middle" >8 de 8 desviados</text>
+<rect x="740" y="44" width="360" height="270" rx="10" class="caja" />
+<text x="920" y="66" class="t t-s t-b" text-anchor="middle" >Dos /25, Regional valida RPKI</text>
+<line x1="824.8" y1="107.8" x2="1000.8" y2="107.8" class="ln ln-d"/>
+<line x1="780.8" y1="154.0" x2="824.8" y2="107.8" class="ln"/>
+<line x1="851.2" y1="202.4" x2="780.8" y2="154.0" class="ln"/>
+<line x1="851.2" y1="202.4" x2="824.8" y2="107.8" class="ln"/>
+<line x1="1071.2" y1="154.0" x2="1000.8" y2="107.8" class="ln"/>
+<line x1="1014.0" y1="154.0" x2="1000.8" y2="107.8" class="ln"/>
+<line x1="851.2" y1="202.4" x2="1071.2" y2="154.0" class="ln ln-d"/>
+<line x1="851.2" y1="202.4" x2="1014.0" y2="154.0" class="ln ln-d"/>
+<line x1="895.2" y1="154.0" x2="824.8" y2="107.8" class="ln"/>
+<line x1="851.2" y1="246.4" x2="851.2" y2="202.4" class="ln"/>
+<line x1="780.8" y1="202.4" x2="780.8" y2="154.0" class="ln"/>
+<line x1="961.2" y1="154.0" x2="1000.8" y2="107.8" class="ln"/>
+<line x1="961.2" y1="154.0" x2="780.8" y2="154.0" class="ln ln-d"/>
+<rect x="799.8" y="93.8" width="50" height="28" rx="6" class="c-enl" />
+<text x="824.8" y="106.8" class="t t-xs t-b" text-anchor="middle" >Alfa</text>
+<text x="824.8" y="117.8" class="t t-xs t-mono t-m" text-anchor="middle" >64496</text>
+<rect x="975.8" y="93.8" width="50" height="28" rx="6" class="c-enl" />
+<text x="1000.8" y="106.8" class="t t-xs t-b" text-anchor="middle" >Beta</text>
+<text x="1000.8" y="117.8" class="t t-xs t-mono t-m" text-anchor="middle" >64497</text>
+<rect x="755.8" y="140.0" width="50" height="28" rx="6" class="c-enl" />
+<text x="780.8" y="153.0" class="t t-xs t-b" text-anchor="middle" >Region.</text>
+<text x="780.8" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64498</text>
+<rect x="989.0" y="140.0" width="50" height="28" rx="6" class="c-enl" />
+<text x="1014.0" y="153.0" class="t t-xs t-b" text-anchor="middle" >Otro Op.</text>
+<text x="1014.0" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64499</text>
+<rect x="826.2" y="188.4" width="50" height="28" rx="6" class="c-enl" />
+<text x="851.2" y="201.4" class="t t-xs t-b" text-anchor="middle" >Fibra</text>
+<text x="851.2" y="212.4" class="t t-xs t-mono t-m" text-anchor="middle" >64500</text>
+<rect x="1046.2" y="140.0" width="50" height="28" rx="6" class="c-red" />
+<text x="1071.2" y="153.0" class="t t-xs t-b" text-anchor="middle" >Nube</text>
+<text x="1071.2" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64501</text>
+<rect x="870.2" y="140.0" width="50" height="28" rx="6" class="c-enl" />
+<text x="895.2" y="153.0" class="t t-xs t-b" text-anchor="middle" >Móvil</text>
+<text x="895.2" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64502</text>
+<rect x="826.2" y="232.4" width="50" height="28" rx="6" class="c-enl" />
+<text x="851.2" y="245.4" class="t t-xs t-b" text-anchor="middle" >Univ.</text>
+<text x="851.2" y="256.4" class="t t-xs t-mono t-m" text-anchor="middle" >64503</text>
+<rect x="755.8" y="188.4" width="50" height="28" rx="6" class="c-apl" />
+<text x="780.8" y="201.4" class="t t-xs t-b" text-anchor="middle" >Hosting</text>
+<text x="780.8" y="212.4" class="t t-xs t-mono t-m" text-anchor="middle" >64504</text>
+<rect x="936.2" y="140.0" width="50" height="28" rx="6" class="c-enl" />
+<text x="961.2" y="153.0" class="t t-xs t-b" text-anchor="middle" >Cable</text>
+<text x="961.2" y="164.0" class="t t-xs t-mono t-m" text-anchor="middle" >64505</text>
+<text x="920" y="302" class="t t-xs t-b" text-anchor="middle" >0 de 8 desviados</text>
+<text x="20" y="332" class="t t-xs t-m" text-anchor="start" >Rosa: el atacante. Azul: la víctima. Verde: llega al servidor legítimo. Naranja: llega al atacante.</text>
+</svg></div><figcaption><b>Un secuestro, en tres mapas.</b> A la izquierda, el funcionamiento normal: todos los sistemas autónomos mandan su tráfico al servidor de Nube Ejemplo. En el centro, Hosting Pequeño anuncia dos <code>/25</code> y, como nadie valida, los ocho sistemas autónomos restantes mandan su tráfico a él. A la derecha, Tránsito Regional, su único proveedor, valida con RPKI (<i>Resource Public Key Infrastructure</i>, infraestructura de clave pública de recursos; se explica abajo): descarta el anuncio inválido y el ataque no sale de su red.</figcaption></figure><div class="prose"><p>La defensa técnica es RPKI (<a href="https://www.rfc-editor.org/rfc/rfc6480" target="_blank" rel="noopener">RFC 6480</a>). Los cinco registros regionales de direcciones certifican quién es dueño de cada bloque, y el dueño firma un <b>ROA</b> (<i>Route Origin Authorization</i>, autorización de origen de ruta, <a href="https://www.rfc-editor.org/rfc/rfc6482" target="_blank" rel="noopener">RFC 6482</a>) que dice qué sistema autónomo puede originar su prefijo y hasta qué longitud. El de nuestro Internet de juguete dice: <code>203.0.113.0/24</code>, longitud máxima 24, origen AS64501. Los routers que hacen <b>validación del origen de ruta</b> (<i>Route Origin Validation</i>, ROV, <a href="https://www.rfc-editor.org/rfc/rfc6811" target="_blank" rel="noopener">RFC 6811</a>) descargan los ROA y clasifican cada anuncio:</p><ul><li><b>Válido:</b> coincide con un ROA (origen y longitud).</li><li><b>Inválido:</b> hay un ROA pero el origen no coincide o el prefijo es más específico que la longitud máxima.</li><li><b>No encontrado:</b> ningún ROA lo cubre.</li></ul><p>Los <code>/25</code> de Hosting Pequeño son inválidos de dos formas: por el origen (AS64504, no AS64501) y por la longitud (25 &gt; 24). Un AS que valida los descarta y, como no los acepta, tampoco los pasa a sus vecinos: un solo validador bien ubicado, como el único proveedor del atacante, detiene el ataque. La longitud máxima importa. Sin ella, un ROA autoriza solo el prefijo exacto (<a href="https://www.rfc-editor.org/rfc/rfc6482" target="_blank" rel="noopener">RFC 6482</a>); con una longitud máxima mayor que la del prefijo, un ROA permitiría anunciar un <code>/25</code> con el origen falsificado. Por eso conviene fijar la máxima igual a la longitud del prefijo.</p></div><figure class="fig fig-flujo" id="06-diagrama-7"><div class="lienzo"><svg viewBox="0 0 1160 600" style="min-width:1060px" role="img" aria-label="Diagrama de secuencia de cómo RPKI protege un prefijo. 1, el registro regional certifica a Nube Ejemplo que 203.0.113.0/24 es suyo. 2, Nube Ejemplo firma un ROA que dice prefijo 203.0.113.0/24, longitud máxima 24, origen AS64501, y lo publica en el repositorio. 3, el validador del operador descarga los ROA y comprueba sus firmas. 4, el validador entrega al router de Tránsito Regional la lista de ROA válidos. 5, Hosting Pequeño anuncia 203.0.113.0/25 con origen AS64504. 6, el router compara el anuncio con los ROA, ve que el origen y la longitud no coinciden, lo marca inválido y lo descarta; el anuncio de 203.0.113.0/24 con origen AS64501 sería válido." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a6r-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a6r-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a6r-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a6r-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >RPKI: DEL REGISTRO REGIONAL AL ROUTER QUE ACEPTA O DESCARTA UN ANUNCIO</text>
+<rect x="40.0" y="36" width="180" height="44" rx="6" class="c-apl" />
+<text x="130" y="55" class="t t-s t-b" text-anchor="middle" >Nube Ejemplo</text>
+<text x="130" y="69" class="t t-xs t-m" text-anchor="middle" >AS64501 · dueño del bloque</text>
+<line x1="130" y1="80" x2="130" y2="470" class="vida"/>
+<rect x="250.0" y="36" width="180" height="44" rx="6" class="caja" />
+<text x="340" y="55" class="t t-s t-b" text-anchor="middle" >Registro regional</text>
+<text x="340" y="69" class="t t-xs t-m" text-anchor="middle" >repositorio de ROA</text>
+<line x1="340" y1="80" x2="340" y2="470" class="vida"/>
+<rect x="460.0" y="36" width="180" height="44" rx="6" class="c-tra" />
+<text x="550" y="55" class="t t-s t-b" text-anchor="middle" >Validador</text>
+<text x="550" y="69" class="t t-xs t-m" text-anchor="middle" >programa del operador</text>
+<line x1="550" y1="80" x2="550" y2="470" class="vida"/>
+<rect x="670.0" y="36" width="180" height="44" rx="6" class="c-red" />
+<text x="760" y="55" class="t t-s t-b" text-anchor="middle" >Router de Regional</text>
+<text x="760" y="69" class="t t-xs t-m" text-anchor="middle" >AS64498 · valida el origen</text>
+<line x1="760" y1="80" x2="760" y2="470" class="vida"/>
+<rect x="880.0" y="36" width="180" height="44" rx="6" class="c-enl" />
+<text x="970" y="55" class="t t-s t-b" text-anchor="middle" >Hosting Pequeño</text>
+<text x="970" y="69" class="t t-xs t-m" text-anchor="middle" >AS64504 · atacante</text>
+<line x1="970" y1="80" x2="970" y2="470" class="vida"/>
+<line x1="336" y1="124" x2="134" y2="124" class="ln ln-d s-apl" style="stroke-width:1.8" marker-end="url(#a6r-apl)"/>
+<text x="235.0" y="116" class="t t-s t-b k-apl" text-anchor="middle" >① certificado del bloque</text>
+<text x="235.0" y="140" class="t t-xs t-mono" text-anchor="middle" >203.0.113.0/24 es de Nube</text>
+<line x1="134" y1="204" x2="336" y2="204" class="ln s-apl" style="stroke-width:1.8" marker-end="url(#a6r-apl)"/>
+<text x="235.0" y="196" class="t t-s t-b k-apl" text-anchor="middle" >② ROA firmado</text>
+<text x="235.0" y="220" class="t t-xs t-mono" text-anchor="middle" >203.0.113.0/24 · máx. 24</text>
+<text x="235.0" y="234" class="t t-xs t-mono" text-anchor="middle" >origen AS64501</text>
+<line x1="546" y1="284" x2="344" y2="284" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a6r-tra)"/>
+<text x="445.0" y="276" class="t t-s t-b k-tra" text-anchor="middle" >③ descarga los ROA</text>
+<text x="445.0" y="300" class="t t-xs t-mono" text-anchor="middle" >y comprueba las firmas</text>
+<line x1="554" y1="364" x2="756" y2="364" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a6r-tra)"/>
+<text x="655.0" y="356" class="t t-s t-b k-tra" text-anchor="middle" >④ lista de ROA válidos</text>
+<text x="655.0" y="380" class="t t-xs t-mono" text-anchor="middle" >203.0.113.0/24 · 24 · AS64501</text>
+<line x1="966" y1="444" x2="764" y2="444" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a6r-red)"/>
+<text x="865.0" y="436" class="t t-s t-b k-red" text-anchor="middle" >⑤ UPDATE</text>
+<text x="865.0" y="460" class="t t-xs t-mono" text-anchor="middle" >203.0.113.0/25 · AS_PATH 64504</text>
+<text x="865.0" y="474" class="t t-xs t-mono" text-anchor="middle" >origen AS64504</text>
+<rect x="40" y="496" width="1080" height="84" rx="8" class="caja" />
+<text x="60" y="518" class="t t-s t-b" text-anchor="start" >⑥ El router compara el anuncio con la lista de ROA</text>
+<text x="60" y="538" class="t t-xs" text-anchor="start" >El origen (AS64504 ≠ AS64501) y la longitud (25 &gt; 24) no coinciden: es inválido y lo descarta, así que tampoco se lo pasa a sus vecinos.</text>
+<text x="60" y="554" class="t t-xs" text-anchor="start" >El UPDATE de Nube Ejemplo, 203.0.113.0/24 con origen AS64501, sí coincide: es válido y se acepta.</text>
+<text x="60" y="570" class="t t-xs t-m" text-anchor="start" >Si ningún ROA cubriera el prefijo, el resultado sería «no encontrado» y se aceptaría.</text>
+</svg></div><figcaption><b>RPKI de punta a punta.</b> El registro regional certifica el bloque de Nube Ejemplo (①), Nube Ejemplo firma y publica su ROA (②), el validador del operador descarga los ROA y comprueba sus firmas (③) y entrega la lista al router de Tránsito Regional (④). Cuando Hosting Pequeño anuncia un <code>/25</code> (⑤), el router lo compara con la lista: el origen y la longitud no coinciden, es inválido y lo descarta (⑥).</figcaption></figure><div class="prose"><p>ROV no resuelve todo. Protege contra errores y contra atacantes que anuncian con su propio número, pero no contra uno que <b>falsifica el origen</b> (pone <code>64501</code> al final de su <code>AS_PATH</code> falso: el anuncio parece válido si usa el mismo <code>/24</code>), ni contra las fugas de rutas. Las defensas complementarias están en marcha: <b>ASPA</b> (<i>Autonomous System Provider Authorization</i>), con la que un AS firma quiénes son sus proveedores; el atributo «solo para clientes» (<a href="https://www.rfc-editor.org/rfc/rfc9234" target="_blank" rel="noopener">RFC 9234</a>); BGPsec, que firma cada salto del camino y casi no se usa; y, sobre todo, filtros bien hechos por parte de cada operador, que es lo que promueven iniciativas como MANRS (<i>Mutually Agreed Norms for Routing Security</i>).</p></div><div class="lab" id="06-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Secuestro de prefijo: un sistema autónomo anuncia un prefijo más específico ajeno; mira cuánto tráfico desvía y qué cambia con RPKI</h3></div><p class="hint">Elige el tipo de ataque de Hosting Pequeño y mira cuántos de los 8 sistemas autónomos desvían su tráfico. Compara el mismo <code>/24</code> (la competencia depende de la política) con los dos <code>/25</code> (gana el más largo, siempre). Luego activa RPKI en un solo sistema, primero en Tránsito Regional y después en Alfa, y mira por qué importa dónde se valida. Prueba la falsificación del origen con el <code>/24</code> y con los <code>/25</code>.</p><style>
+
+[id="06-lab-2"] .bgp-rov{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0;font:500 .8rem var(--f-display)}
+[id="06-lab-2"] .bgp-rov label{display:flex;gap:5px;align-items:center}
+</style>
+<div class="opciones">
+  <label>Ataque de Hosting Pequeño (AS64504)
+    <select id="bgp2-ata" style="max-width:100%">
+      <option value="no">Ninguno</option>
+      <option value="24">Anuncia el mismo /24 (203.0.113.0/24)</option>
+      <option value="24f">Anuncia el mismo /24 con origen falsificado (AS_PATH «64504 64501»)</option>
+      <option value="25" selected>Anuncia dos /25 más específicos (203.0.113.0/25 y .128/25)</option>
+      <option value="25f">Dos /25 con origen falsificado</option>
+    </select>
+  </label>
+</div>
+<div class="btns" role="group" aria-label="Quién valida RPKI">
+  <button type="button" data-rov="">Nadie valida</button>
+  <button type="button" data-rov="64498">Solo Regional (el proveedor del atacante)</button>
+  <button type="button" data-rov="64496">Solo Alfa</button>
+  <button type="button" data-rov="todos">Todos validan</button>
+</div>
+<div class="bgp-rov" id="bgp2-rov" role="group" aria-label="Sistemas autónomos que validan el origen con RPKI"></div>
+<div style="overflow-x:auto"><svg class="bgp-svg" id="bgp2-svg" viewBox="0 0 800 410" role="img" aria-label="Mapa de diez sistemas autónomos coloreados según adónde llega su tráfico hacia 203.0.113.10: verde si llega al servidor legítimo de Nube Ejemplo, naranja si llega al atacante."></svg></div>
+<div class="bgp-leyenda" aria-hidden="true"><span><i style="background:var(--c-enl-s);border-color:var(--c-enl)"></i>llega al servidor legítimo</span><span><i style="background:var(--warm-soft);border-color:var(--warm)"></i>llega al atacante</span><span><i style="background:var(--c-apl-s);border-color:var(--c-apl)"></i>el atacante</span><span><i style="background:var(--paper);border-color:var(--line)"></i>sin ruta</span></div>
+<div style="overflow-x:auto"><table class="bgp-t" aria-label="Destino del tráfico de cada sistema autónomo"><thead><tr><th>Sistema autónomo</th><th>Valida RPKI</th><th>Usa el prefijo</th><th>AS_PATH</th><th>Tráfico va a</th></tr></thead><tbody id="bgp2-tb"></tbody></table></div>
+<p class="hint">El ROA de RPKI dice: «203.0.113.0/24, longitud máxima 24, origen AS64501». Un anuncio es inválido si su origen no es ese o si es más específico que la longitud máxima. Un AS que valida descarta el anuncio inválido y, por tanto, no se lo pasa a nadie. Se cuentan los 8 sistemas autónomos que no son ni la víctima ni el atacante.</p>
+<div class="readout texto" id="bgp2-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En el navegador</span><h3>Comprueba si tu operador valida RPKI</h3></div><p>Vas a abrir una página pública, sin registro, que prueba si los anuncios inválidos llegan hasta ti. Es un diagnóstico de solo lectura.</p><ol class="steps"><li><span>Abre <code>https://isbgpsafeyet.com/</code>.</span></li><li><span>Pulsa el botón de prueba y espera el resultado.</span></li><li><span>Mira también los operadores y servicios que aparecen en la tabla de la página.</span></li></ol><p><b>Qué observar:</b> si la prueba dice que tu operador filtra rutas inválidas, tu operador hace ROV, como el ejemplo en que Tránsito Regional detuvo el secuestro. Si no, su red todavía propagaría un anuncio inválido. El resultado depende del operador y del país; si tienes una <b>VPN</b> (<i>Virtual Private Network</i>, red privada virtual) activa, mide la del proveedor de la VPN.</p></div></section>
+<section><h2>Y el negocio detrás: tránsito y <i>peering</i> como contratos</h2><div class="prose"><p>Las reglas de exportación de la sección 4 son la traducción técnica de contratos. Quién paga a quién, cuánto cuesta una conexión en un punto de intercambio, cómo se mide el tráfico y por qué un operador abre o cierra un <i>peering</i> es el tema de <a href="https://aaramirez.github.io/telco/14-anatomia-de-una-red-de-operador.html" target="_blank" rel="noopener">la anatomía de una red de operador en Cómo funciona un telco</a>. Cuando un operador cambia de proveedor o de par, nada cambia en la red salvo que alguien edita una política de BGP: una preferencia local, un filtro, una comunidad. El capítulo 14 de este curso vuelve a mirar el camino completo del mensaje del chat con las herramientas de medición, incluido el tramo que BGP decidió.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar de la región recibió quejas de los clientes de una zona: un servicio de contenido muy usado cargaba, pero con una latencia alta, mientras que en el resto de la red iba bien. Las rutas de ese servicio estaban en su tabla BGP, pero llegaban por un proveedor lejano, con un camino de seis sistemas autónomos, en lugar del par directo del punto de intercambio. Al reiniciar un router de borde esa mañana, había arrancado con una versión antigua de la configuración, en la que la preferencia local del par valía 50, menos que el 100 del proveedor; por eso ganaba la ruta del proveedor aunque su camino fuera más largo. El equipo restauró la preferencia (200 para pares, por encima de las de tránsito) y añadió la política a su sistema de gestión de configuración, con una prueba automática que compara la preferencia local de cada clase de vecino.</p></div><div class="ml"><b>En la práctica</b><p><b>Filtra lo que recibes y lo que anuncias.</b> Un operador responsable acepta de cada cliente solo los prefijos que le pertenecen (con la lista de sus bloques, o con sus ROA), pone un tope de prefijos por sesión para que una fuga no sepulte al router, no exporta rutas de pares ni de proveedores a otros pares ni proveedores, y valida el origen con RPKI. Y publica sus propios ROA: es gratis y es lo que permite a otros proteger tus prefijos. Un error de una línea en un filtro puede dejar a miles de redes sin tráfico en minutos.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>En BGP, <b>el camino elegido no es el más corto sino el que permite la política de negocio de cada red</b>: cada AS prefiere las rutas de sus clientes, luego las de sus pares y luego las de sus proveedores, y solo anuncia a quien no le paga las rutas de sus clientes; con esas reglas Internet converge sin coordinación central. El <code>AS_PATH</code> lleva el camino completo y por eso no hay bucles. Pero BGP confía en lo que le anuncian: sin RPKI y sin filtros, quien anuncia un prefijo más específico se queda con el tráfico.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué BGP no cuenta hasta el infinito como el vector distancia?</summary><p>Porque cada anuncio lleva el camino completo (<code>AS_PATH</code>) y un router descarta cualquier anuncio que ya lo incluya a él. No necesita un valor de infinito ni un límite de saltos para detectar un bucle.</p></details><details><summary><code>R-C</code> recibe <code>203.0.113.0/24</code> por el par Nube Ejemplo (camino de 1), por Alfa (3) y por Regional (4), y ninguna otra preferencia especial. ¿Cuál elige y por qué?</summary><p>La del par Nube Ejemplo, porque la preferencia local de un par (200) es mayor que la de un proveedor (100), y es el primer criterio. Aunque no se aplicara la política, también ganaría por ser la más corta.</p></details><details><summary>Según Gao y Rexford, ¿a quién anuncia un AS una ruta que aprendió de un par?</summary><p>Solo a sus clientes. No la anuncia a otros pares ni a sus proveedores, porque estaría dando tránsito gratis a quien no le paga.</p></details><details><summary>¿Por qué un anuncio de <code>203.0.113.0/25</code> le gana a uno de <code>203.0.113.0/24</code> aunque la ruta del segundo sea mejor?</summary><p>Porque el reenvío usa la coincidencia del prefijo más largo (capítulo 4): un destino dentro del <code>/25</code> coincide con ambos, y gana el más específico. La preferencia local y el largo del camino solo comparan rutas al mismo prefijo.</p></details><details><summary>¿Por qué se necesita una malla completa iBGP o un reflector de rutas?</summary><p>Porque un router no reenvía a un vecino iBGP lo que aprendió de otro vecino iBGP, ya que el <code>AS_PATH</code> no cambia dentro del AS y así no se podrían detectar bucles. Todos deben hablar con todos, o con un reflector que sí puede reenviar.</p></details><details><summary>¿Qué no protege un ROA con longitud máxima 24 cuando el atacante falsifica el origen?</summary><p>Si el atacante anuncia el mismo <code>/24</code> poniendo AS64501 al final de su camino, el anuncio parece válido. La longitud máxima sí impide los <code>/25</code>, pero el origen falsificado en el mismo prefijo exige otras defensas, como ASPA.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Cómo le llegan al router los ROA que descargó el validador, qué protocolo se usa y qué hace el router si pierde el contacto con el validador?<small>Pista: busca «RPKI to Router protocol <a href="https://www.rfc-editor.org/rfc/rfc8210" target="_blank" rel="noopener">RFC 8210</a>».</small></li><li>Cuando un AS agrega varios prefijos suyos en uno solo, ¿qué atributos usa BGP (<code>ATOMIC_AGGREGATE</code>, <code>AGGREGATOR</code>, <code>AS_SET</code>) para no perder información del camino?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc4271" target="_blank" rel="noopener">RFC 4271</a> route aggregation AS_SET» y «<a href="https://www.rfc-editor.org/rfc/rfc6472" target="_blank" rel="noopener">RFC 6472</a> AS_SET deprecation».</small></li><li>¿Cómo funciona un servidor de rutas (<i>route server</i>) de un punto de intercambio y por qué ahorra sesiones?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc7947" target="_blank" rel="noopener">RFC 7947</a> route server IXP».</small></li><li>¿Qué es el <i>blackholing</i> remoto activado por desencadenador (RTBH) y cómo se usa contra un ataque de denegación de servicio?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc7999" target="_blank" rel="noopener">RFC 7999</a> BGP blackhole community».</small></li><li>¿Qué es BGP <i>flap damping</i> y por qué se dejó de recomendar en su forma original?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc7196" target="_blank" rel="noopener">RFC 7196</a> route flap damping».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc4271" target="_blank" rel="noopener">RFC 4271, A Border Gateway Protocol 4 (BGP-4) <small>la especificación, con el proceso de decisión y la máquina de estados, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc6480" target="_blank" rel="noopener">RFC 6480, An Infrastructure to Support Secure Internet Routing <small>la arquitectura de RPKI, en inglés</small></a><a class="vid" href="https://www.ripe.net/publications/news/industry-developments/youtube-hijacking-a-ripe-ncc-ris-case-study" target="_blank" rel="noopener">RIPE NCC, «YouTube Hijacking: A RIPE NCC RIS case study» <small>el análisis del secuestro de 2008, en inglés</small></a><a class="vid" href="https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today/" target="_blank" rel="noopener">Cloudflare, «How Verizon and a BGP Optimizer Knocked Large Parts of the Internet Offline Today» <small>la fuga de rutas del 24 de junio de 2019, en inglés</small></a><a class="vid" href="https://blog.cloudflare.com/october-2021-facebook-outage/" target="_blank" rel="noopener">Cloudflare, «Understanding How Facebook Disappeared from the Internet» <small>el incidente de octubre de 2021, en inglés</small></a><a class="vid" href="https://book.systemsapproach.org/scaling/global.html" target="_blank" rel="noopener">Computer Networks: A Systems Approach, «Global Internet» <small>Peterson y Davie, abierto, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="06-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const ASN=[64496,64497,64498,64499,64500,64501,64502,64503,64504,64505];
+const NOMBRE={64496:'Tránsito Alfa',64497:'Tránsito Beta',64498:'Tránsito Regional',64499:'Otro Operador',64500:'Fibra Ejemplo',64501:'Nube Ejemplo',64502:'Red Móvil',64503:'Universidad',64504:'Hosting Pequeño',64505:'Cable Vecino'};
+const REL0=[[64496,64497,'p2p'],[64498,64496,'c2p'],[64500,64498,'c2p'],[64500,64496,'c2p'],[64501,64497,'c2p'],[64499,64497,'c2p'],[64500,64501,'p2p'],[64500,64499,'p2p'],[64502,64496,'c2p'],[64503,64500,'c2p'],[64504,64498,'c2p'],[64505,64497,'c2p'],[64505,64498,'p2p']];
+const LP={cliente:300,par:200,proveedor:100,propia:400};
+function ipn(s){return s.split('.').reduce((a,b)=>a*256+(+b),0);}
+function parse(p){const q=p.split('/');return {ip:ipn(q[0]),len:+q[1]};}
+function contiene(p,q){const a=parse(p),b=parse(q);if(b.len<a.len)return false;const sh=Math.pow(2,32-a.len);return Math.floor(a.ip/sh)===Math.floor(b.ip/sh);}
+const ROA={'203.0.113.0/24':{max:24,as:64501}};
+function valida(pref,path){
+  const o=path[path.length-1],len=parse(pref).len;
+  for(const rp in ROA){if(contiene(rp,pref))return o===ROA[rp].as&&len<=ROA[rp].max;}
+  return true;
+}
+function vecinos(rel){const v={};ASN.forEach(a=>v[a]={});rel.forEach(r=>{const a=r[0],b=r[1];if(r[2]==='c2p'){v[a][b]='proveedor';v[b][a]='cliente';}else if(r[2]==='p2p'){v[a][b]='par';v[b][a]='par';}});return v;}
+function bgp(rel,origenes,politica,rov){
+  const v=vecinos(rel),rib={};ASN.forEach(a=>rib[a]={});
+  const prefs={};origenes.forEach(o=>{(prefs[o.pref]=prefs[o.pref]||[]).push(o);});
+  const INV={cliente:'proveedor',proveedor:'cliente',par:'par'};
+  for(let it=0;it<80;it++){
+    let cambio=false;
+    ASN.forEach(a=>{
+      for(const pref in prefs){
+        const cands=[];
+        prefs[pref].forEach(o=>{if(o.inj===a)cands.push({clase:'propia',path:[a].concat(o.falso||[]),nb:null,inj:a});});
+        for(const nS in v[a]){const n=+nS,clase=v[a][n],r=rib[n][pref];if(!r)continue;
+          if(politica){const claseA=INV[clase];if(!(r.clase==='cliente'||r.clase==='propia'||claseA==='cliente'))continue;}
+          if(r.path.indexOf(a)>=0)continue;
+          const p2=r.path[0]===n?r.path.slice():[n].concat(r.path);
+          if(rov[a]&&!valida(pref,p2))continue;
+          cands.push({clase:clase,path:p2,nb:n,inj:r.inj});}
+        if(!cands.length){if(rib[a][pref]){delete rib[a][pref];cambio=true;}continue;}
+        cands.sort((x,y)=>(politica?LP[y.clase]-LP[x.clase]:0)||(x.path.length-y.path.length)||((x.nb||0)-(y.nb||0)));
+        const b=cands[0],o=rib[a][pref];
+        if(!o||o.clase!==b.clase||o.nb!==b.nb||o.path.join()!==b.path.join()||o.inj!==b.inj){rib[a][pref]=b;cambio=true;}
+      }
+    });
+    if(!cambio)break;
+  }
+  return {rib:rib,v:v};
+}
+function destino(rib,src,ip){
+  const x=ipn(ip);let cur=src;const vis=[];
+  for(let i=0;i<14;i++){
+    let mejor=null;
+    for(const p in rib[cur]){const q=parse(p);const sh=Math.pow(2,32-q.len);if(Math.floor(x/sh)===Math.floor(q.ip/sh)&&(!mejor||q.len>mejor.len))mejor={p:p,len:q.len};}
+    if(!mejor)return {fin:'perdido',vis:vis.concat([cur]),pref:null};
+    const r=rib[cur][mejor.p];vis.push(cur);
+    if(r.nb===null)return {fin:cur,vis:vis,pref:mejor.p};
+    cur=r.nb;
+  }
+  return {fin:'bucle',vis:vis,pref:null};
+}
+
+const POS6={64496:[170,45],64497:[570,45],64498:[70,150],64502:[330,150],64505:[480,150],64499:[600,150],64501:[730,150],64504:[70,260],64500:[230,260],64503:[230,360]};
+const NS='http://www.w3.org/2000/svg';
+function mk(t,at,p){const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);if(p)p.appendChild(e);return e;}
+function candidatos(v,rib,a,pref,politica,rov){
+  const INV={cliente:'proveedor',proveedor:'cliente',par:'par'},out=[];
+  for(const nS in v[a]){const n=+nS,clase=v[a][n],r=rib[n][pref];if(!r)continue;
+    if(politica){if(!(r.clase==='cliente'||r.clase==='propia'||INV[clase]==='cliente'))continue;}
+    if(r.path.indexOf(a)>=0)continue;
+    const p2=r.path[0]===n?r.path.slice():[n].concat(r.path);
+    if(rov&&rov[a]&&!valida(pref,p2))continue;
+    out.push({clase:clase,path:p2,nb:n});}
+  out.sort((x,y)=>(politica?LP[y.clase]-LP[x.clase]:0)||(x.path.length-y.path.length)||(x.nb-y.nb));
+  return out;
+}
+function dibujarMapa(svg,rel,estado,resaltar,obs){
+  svg.innerHTML='';
+  rel.forEach(r=>{
+    const A=POS6[r[0]],B=POS6[r[1]];
+    const hot=resaltar&&resaltar.some((x,i)=>i>0&&((resaltar[i-1]===r[0]&&x===r[1])||(resaltar[i-1]===r[1]&&x===r[0])));
+    const st='fill:none;stroke:'+(hot?'var(--warm)':'var(--muted)')+';stroke-width:'+(hot?4:1.6);
+    if(r[2]==='p2p'){
+      const cx=(A[0]+B[0])/2,cy=Math.min(A[1],B[1])-(A[1]===B[1]?55:-10);
+      mk('path',{d:'M'+A[0]+' '+A[1]+' Q'+cx+' '+cy+' '+B[0]+' '+B[1],style:st+';stroke-dasharray:6 5'},svg);
+    }else{
+      mk('line',{x1:A[0],y1:A[1],x2:B[0],y2:B[1],style:st},svg);
+      const mx=A[0]*0.35+B[0]*0.65,my=A[1]*0.35+B[1]*0.65;
+      const t=mk('text',{x:mx,y:my-4,'text-anchor':'middle','font-size':'11',style:'fill:var(--muted)'},svg);t.textContent='▲';
+    }
+  });
+  ASN.forEach(a=>{
+    const p=POS6[a],e=estado&&estado[a]||{};
+    const g=mk('g',{},svg);
+    let fill='var(--card)',stroke='var(--muted)';
+    if(e.color==='bien'){fill='var(--c-enl-s)';stroke='var(--c-enl)';}
+    else if(e.color==='mal'){fill='var(--warm-soft)';stroke='var(--warm)';}
+    else if(e.color==='nada'){fill='var(--paper)';stroke='var(--line)';}
+    else if(e.color==='origen'){fill='var(--c-red-s)';stroke='var(--c-red)';}
+    else if(e.color==='atac'){fill='var(--c-apl-s)';stroke='var(--c-apl)';}
+    mk('rect',{x:p[0]-56,y:p[1]-21,width:112,height:42,rx:8,style:'fill:'+fill+';stroke:'+stroke+';stroke-width:'+(a===obs?3.2:1.6)},g);
+    const t=mk('text',{x:p[0],y:p[1]-4,'text-anchor':'middle','font-size':'12','font-weight':'700',style:'fill:var(--ink)'},g);t.textContent=NOMBRE[a];
+    const t2=mk('text',{x:p[0],y:p[1]+12,'text-anchor':'middle','font-size':'10.5',style:'fill:var(--muted);font-family:var(--f-mono)'},g);t2.textContent='AS'+a+(e.nota?' · '+e.nota:'');
+  });
+}
+const CSSMAPA="[id=\"@ID@\"] .bgp-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;min-width:640px}[id=\"@ID@\"] .bgp-svg text{font-family:var(--f-display)}[id=\"@ID@\"] .bgp-t{width:100%;border-collapse:collapse;font:500 .8rem var(--f-mono);min-width:560px}[id=\"@ID@\"] .bgp-t th,[id=\"@ID@\"] .bgp-t td{padding:3px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}[id=\"@ID@\"] .bgp-t tr.sel td{background:var(--c-fis-s)}[id=\"@ID@\"] .bgp-t td.mal{color:var(--warm);font-weight:700}[id=\"@ID@\"] .bgp-leyenda{display:flex;flex-wrap:wrap;gap:6px 16px;font:500 .8rem var(--f-display);margin:6px 0}[id=\"@ID@\"] .bgp-leyenda i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1.5px solid}"
+
+const st=document.createElement('style');st.textContent=CSSMAPA.split('@ID@').join('06-lab-1');
+let REL=REL0.map(r=>r.slice());
+function nomS(a){return NOMBRE[a]+' (AS'+a+')';}
+function llenar(){
+  const opts=ASN.map(a=>'<option value="'+a+'">'+NOMBRE[a]+' (AS'+a+')</option>').join('');
+  $('#bgp1-org').innerHTML=opts;$('#bgp1-org').value=64501;
+  $('#bgp1-obs').innerHTML=opts;$('#bgp1-obs').value=64500;
+  const d=$('#bgp1-rels');d.innerHTML='';
+  REL.forEach((r,i)=>{
+    const l=document.createElement('label');
+    l.innerHTML='<span>'+NOMBRE[r[0]]+' — '+NOMBRE[r[1]]+'</span><select data-i="'+i+'"><option value="c2p">'+NOMBRE[r[0]]+' es cliente</option><option value="p2c">'+NOMBRE[r[0]]+' es proveedor</option><option value="p2p">son pares</option><option value="no">sin enlace</option></select>';
+    d.appendChild(l);
+    l.querySelector('select').value=r[2];
+    l.querySelector('select').addEventListener('change',e=>{
+      const k=+e.target.dataset.i,val=e.target.value,r0=REL0[k];
+      if(val==='p2c'){REL[k]=[r0[1],r0[0],'c2p'];}
+      else if(val==='c2p'){REL[k]=[r0[0],r0[1],'c2p'];}
+      else REL[k]=[r0[0],r0[1],val];
+      calc();});
+  });
+  const sels=d.querySelectorAll('select');
+  REL0.forEach((r,i)=>{sels[i].value=r[2];});
+}
+function viola(path,obs,v){
+  // AS intermedios que dan tránsito gratis entre dos que no son sus clientes
+  const cam=[obs].concat(path),bad=[];
+  for(let i=1;i<cam.length-1;i++){const m=cam[i],p=cam[i-1],q=cam[i+1];
+    if(v[m][p]!=='cliente'&&v[m][q]!=='cliente')bad.push(m);}
+  return bad;
+}
+function calc(){
+  const org=+$('#bgp1-org').value,obs=+$('#bgp1-obs').value,pol=$('#bgp1-pol').value==='gr';
+  const rel=REL.filter(r=>r[2]!=='no');
+  const pref='203.0.113.0/24';
+  const R=bgp(rel,[{pref:pref,inj:org}],pol,{});
+  const tb=$('#bgp1-tb');tb.innerHTML='';
+  const estado={};
+  ASN.forEach(a=>{
+    const r=R.rib[a][pref];const tr=document.createElement('tr');if(a===obs)tr.className='sel';
+    tr.innerHTML='<td>'+nomS(a)+'</td><td>'+(r?(r.path.length&&r.nb===null?'(origen)':r.path.join(' ')):'sin ruta')+'</td><td>'+(r?(r.clase==='propia'?'—':r.clase):'—')+'</td><td>'+(r&&r.clase!=='propia'&&pol?LP[r.clase]:'—')+'</td>';
+    tb.appendChild(tr);
+    estado[a]={color:a===org?'origen':(r?null:'nada')};
+  });
+  const r0=R.rib[obs][pref];let cam=null;
+  if(r0){cam=[obs];let c=obs,k=0;while(R.rib[c][pref]&&R.rib[c][pref].nb!==null&&k++<12){c=R.rib[c][pref].nb;cam.push(c);}}
+  dibujarMapa($('#bgp1-svg'),rel,estado,cam,obs);
+  let m;
+  if(obs===org)m='Observas desde el propio origen: la ruta es local y no hay nada que decidir. Elige otro observador.';
+  else if(!r0)m='<b>'+nomS(obs)+'</b> no tiene ruta al prefijo: la política de alguien en el camino no permite anunciarla hasta aquí (con relaciones comerciales no toda red alcanza a toda otra).';
+  else{
+    const C=candidatos(R.v,R.rib,obs,pref,pol,{});
+    m='<b>'+nomS(obs)+'</b> recibe '+C.length+' ruta'+(C.length===1?'':'s')+': '+C.map(c=>'<code>'+c.path.join(' ')+'</code> ('+c.clase+')').join(', ')+'. Elige <code>'+r0.path.join(' ')+'</code>';
+    if(C.length>1){
+      const a=C[0],b=C[1];
+      if(pol&&LP[a.clase]!==LP[b.clase])m+=' por la preferencia local: una ruta de '+a.clase+' vale '+LP[a.clase]+' y una de '+b.clase+', '+LP[b.clase]+(b.path.length<a.path.length?', aunque la de '+b.clase+' sea más corta.':'.');
+      else if(a.path.length!==b.path.length)m+=' por el camino más corto ('+a.path.length+' saltos de AS frente a '+b.path.length+').';
+      else m+=' por desempate (el vecino de número menor).';
+    }else m+='.';
+    const bad=viola(r0.path,obs,R.v);
+    if(!pol&&bad.length)m+=' <b>Ojo:</b> sin política, '+bad.map(nomS).join(' y ')+' daría tránsito gratis entre dos redes que no son sus clientes: eso es una fuga de rutas.';
+  }
+  $('#bgp1-out').innerHTML='<span>'+m+'</span>';
+}
+raiz.appendChild(st);
+$('#bgp1-rst').addEventListener('click',()=>{REL=REL0.map(r=>r.slice());llenar();calc();});
+llenar();
+['#bgp1-org','#bgp1-obs','#bgp1-pol'].forEach(i=>$(i).addEventListener('change',calc));
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="06-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const ASN=[64496,64497,64498,64499,64500,64501,64502,64503,64504,64505];
+const NOMBRE={64496:'Tránsito Alfa',64497:'Tránsito Beta',64498:'Tránsito Regional',64499:'Otro Operador',64500:'Fibra Ejemplo',64501:'Nube Ejemplo',64502:'Red Móvil',64503:'Universidad',64504:'Hosting Pequeño',64505:'Cable Vecino'};
+const REL0=[[64496,64497,'p2p'],[64498,64496,'c2p'],[64500,64498,'c2p'],[64500,64496,'c2p'],[64501,64497,'c2p'],[64499,64497,'c2p'],[64500,64501,'p2p'],[64500,64499,'p2p'],[64502,64496,'c2p'],[64503,64500,'c2p'],[64504,64498,'c2p'],[64505,64497,'c2p'],[64505,64498,'p2p']];
+const LP={cliente:300,par:200,proveedor:100,propia:400};
+function ipn(s){return s.split('.').reduce((a,b)=>a*256+(+b),0);}
+function parse(p){const q=p.split('/');return {ip:ipn(q[0]),len:+q[1]};}
+function contiene(p,q){const a=parse(p),b=parse(q);if(b.len<a.len)return false;const sh=Math.pow(2,32-a.len);return Math.floor(a.ip/sh)===Math.floor(b.ip/sh);}
+const ROA={'203.0.113.0/24':{max:24,as:64501}};
+function valida(pref,path){
+  const o=path[path.length-1],len=parse(pref).len;
+  for(const rp in ROA){if(contiene(rp,pref))return o===ROA[rp].as&&len<=ROA[rp].max;}
+  return true;
+}
+function vecinos(rel){const v={};ASN.forEach(a=>v[a]={});rel.forEach(r=>{const a=r[0],b=r[1];if(r[2]==='c2p'){v[a][b]='proveedor';v[b][a]='cliente';}else if(r[2]==='p2p'){v[a][b]='par';v[b][a]='par';}});return v;}
+function bgp(rel,origenes,politica,rov){
+  const v=vecinos(rel),rib={};ASN.forEach(a=>rib[a]={});
+  const prefs={};origenes.forEach(o=>{(prefs[o.pref]=prefs[o.pref]||[]).push(o);});
+  const INV={cliente:'proveedor',proveedor:'cliente',par:'par'};
+  for(let it=0;it<80;it++){
+    let cambio=false;
+    ASN.forEach(a=>{
+      for(const pref in prefs){
+        const cands=[];
+        prefs[pref].forEach(o=>{if(o.inj===a)cands.push({clase:'propia',path:[a].concat(o.falso||[]),nb:null,inj:a});});
+        for(const nS in v[a]){const n=+nS,clase=v[a][n],r=rib[n][pref];if(!r)continue;
+          if(politica){const claseA=INV[clase];if(!(r.clase==='cliente'||r.clase==='propia'||claseA==='cliente'))continue;}
+          if(r.path.indexOf(a)>=0)continue;
+          const p2=r.path[0]===n?r.path.slice():[n].concat(r.path);
+          if(rov[a]&&!valida(pref,p2))continue;
+          cands.push({clase:clase,path:p2,nb:n,inj:r.inj});}
+        if(!cands.length){if(rib[a][pref]){delete rib[a][pref];cambio=true;}continue;}
+        cands.sort((x,y)=>(politica?LP[y.clase]-LP[x.clase]:0)||(x.path.length-y.path.length)||((x.nb||0)-(y.nb||0)));
+        const b=cands[0],o=rib[a][pref];
+        if(!o||o.clase!==b.clase||o.nb!==b.nb||o.path.join()!==b.path.join()||o.inj!==b.inj){rib[a][pref]=b;cambio=true;}
+      }
+    });
+    if(!cambio)break;
+  }
+  return {rib:rib,v:v};
+}
+function destino(rib,src,ip){
+  const x=ipn(ip);let cur=src;const vis=[];
+  for(let i=0;i<14;i++){
+    let mejor=null;
+    for(const p in rib[cur]){const q=parse(p);const sh=Math.pow(2,32-q.len);if(Math.floor(x/sh)===Math.floor(q.ip/sh)&&(!mejor||q.len>mejor.len))mejor={p:p,len:q.len};}
+    if(!mejor)return {fin:'perdido',vis:vis.concat([cur]),pref:null};
+    const r=rib[cur][mejor.p];vis.push(cur);
+    if(r.nb===null)return {fin:cur,vis:vis,pref:mejor.p};
+    cur=r.nb;
+  }
+  return {fin:'bucle',vis:vis,pref:null};
+}
+
+const POS6={64496:[170,45],64497:[570,45],64498:[70,150],64502:[330,150],64505:[480,150],64499:[600,150],64501:[730,150],64504:[70,260],64500:[230,260],64503:[230,360]};
+const NS='http://www.w3.org/2000/svg';
+function mk(t,at,p){const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);if(p)p.appendChild(e);return e;}
+function candidatos(v,rib,a,pref,politica,rov){
+  const INV={cliente:'proveedor',proveedor:'cliente',par:'par'},out=[];
+  for(const nS in v[a]){const n=+nS,clase=v[a][n],r=rib[n][pref];if(!r)continue;
+    if(politica){if(!(r.clase==='cliente'||r.clase==='propia'||INV[clase]==='cliente'))continue;}
+    if(r.path.indexOf(a)>=0)continue;
+    const p2=r.path[0]===n?r.path.slice():[n].concat(r.path);
+    if(rov&&rov[a]&&!valida(pref,p2))continue;
+    out.push({clase:clase,path:p2,nb:n});}
+  out.sort((x,y)=>(politica?LP[y.clase]-LP[x.clase]:0)||(x.path.length-y.path.length)||(x.nb-y.nb));
+  return out;
+}
+function dibujarMapa(svg,rel,estado,resaltar,obs){
+  svg.innerHTML='';
+  rel.forEach(r=>{
+    const A=POS6[r[0]],B=POS6[r[1]];
+    const hot=resaltar&&resaltar.some((x,i)=>i>0&&((resaltar[i-1]===r[0]&&x===r[1])||(resaltar[i-1]===r[1]&&x===r[0])));
+    const st='fill:none;stroke:'+(hot?'var(--warm)':'var(--muted)')+';stroke-width:'+(hot?4:1.6);
+    if(r[2]==='p2p'){
+      const cx=(A[0]+B[0])/2,cy=Math.min(A[1],B[1])-(A[1]===B[1]?55:-10);
+      mk('path',{d:'M'+A[0]+' '+A[1]+' Q'+cx+' '+cy+' '+B[0]+' '+B[1],style:st+';stroke-dasharray:6 5'},svg);
+    }else{
+      mk('line',{x1:A[0],y1:A[1],x2:B[0],y2:B[1],style:st},svg);
+      const mx=A[0]*0.35+B[0]*0.65,my=A[1]*0.35+B[1]*0.65;
+      const t=mk('text',{x:mx,y:my-4,'text-anchor':'middle','font-size':'11',style:'fill:var(--muted)'},svg);t.textContent='▲';
+    }
+  });
+  ASN.forEach(a=>{
+    const p=POS6[a],e=estado&&estado[a]||{};
+    const g=mk('g',{},svg);
+    let fill='var(--card)',stroke='var(--muted)';
+    if(e.color==='bien'){fill='var(--c-enl-s)';stroke='var(--c-enl)';}
+    else if(e.color==='mal'){fill='var(--warm-soft)';stroke='var(--warm)';}
+    else if(e.color==='nada'){fill='var(--paper)';stroke='var(--line)';}
+    else if(e.color==='origen'){fill='var(--c-red-s)';stroke='var(--c-red)';}
+    else if(e.color==='atac'){fill='var(--c-apl-s)';stroke='var(--c-apl)';}
+    mk('rect',{x:p[0]-56,y:p[1]-21,width:112,height:42,rx:8,style:'fill:'+fill+';stroke:'+stroke+';stroke-width:'+(a===obs?3.2:1.6)},g);
+    const t=mk('text',{x:p[0],y:p[1]-4,'text-anchor':'middle','font-size':'12','font-weight':'700',style:'fill:var(--ink)'},g);t.textContent=NOMBRE[a];
+    const t2=mk('text',{x:p[0],y:p[1]+12,'text-anchor':'middle','font-size':'10.5',style:'fill:var(--muted);font-family:var(--f-mono)'},g);t2.textContent='AS'+a+(e.nota?' · '+e.nota:'');
+  });
+}
+const CSSMAPA="[id=\"@ID@\"] .bgp-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;min-width:640px}[id=\"@ID@\"] .bgp-svg text{font-family:var(--f-display)}[id=\"@ID@\"] .bgp-t{width:100%;border-collapse:collapse;font:500 .8rem var(--f-mono);min-width:560px}[id=\"@ID@\"] .bgp-t th,[id=\"@ID@\"] .bgp-t td{padding:3px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}[id=\"@ID@\"] .bgp-t tr.sel td{background:var(--c-fis-s)}[id=\"@ID@\"] .bgp-t td.mal{color:var(--warm);font-weight:700}[id=\"@ID@\"] .bgp-leyenda{display:flex;flex-wrap:wrap;gap:6px 16px;font:500 .8rem var(--f-display);margin:6px 0}[id=\"@ID@\"] .bgp-leyenda i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1.5px solid}"
+
+const st=document.createElement('style');st.textContent=CSSMAPA.split('@ID@').join('06-lab-2');raiz.appendChild(st);
+const ROV={};
+const cont=$('#bgp2-rov');
+ASN.forEach(a=>{const l=document.createElement('label');l.innerHTML='<input type="checkbox" data-a="'+a+'"> '+NOMBRE[a];cont.appendChild(l);
+  l.querySelector('input').addEventListener('change',e=>{ROV[a]=e.target.checked;calc();});});
+function fijar(val){ASN.forEach(a=>ROV[a]=(val==='todos')||(+val===a));cont.querySelectorAll('input').forEach(i=>i.checked=!!ROV[i.dataset.a]);calc();}
+raiz.querySelectorAll('[data-rov]').forEach(b=>b.addEventListener('click',()=>fijar(b.dataset.rov)));
+$('#bgp2-ata').addEventListener('change',calc);
+function calc(){
+  const ata=$('#bgp2-ata').value;
+  const O=[{pref:'203.0.113.0/24',inj:64501}];
+  const f=ata.slice(-1)==='f'?[64501]:undefined;
+  if(ata.indexOf('24')===0)O.push({pref:'203.0.113.0/24',inj:64504,falso:f});
+  if(ata.indexOf('25')===0){O.push({pref:'203.0.113.0/25',inj:64504,falso:f});O.push({pref:'203.0.113.128/25',inj:64504,falso:f});}
+  const R=bgp(REL0,O,true,ROV);
+  const tb=$('#bgp2-tb');tb.innerHTML='';const estado={};let malos=0,perdidos=0;const quien=[];
+  ASN.forEach(a=>{
+    const d=destino(R.rib,a,'203.0.113.10');
+    const esV=a===64501,esA=a===64504;
+    let col=null,txt;
+    if(d.fin===64504){col='mal';txt='el atacante';} else if(d.fin===64501){col='bien';txt='el servidor legítimo';} else {col='nada';txt='se pierde';}
+    if(esV){col='origen';txt='(la víctima)';} if(esA){col=ata==='no'?'nada':'atac';txt=ata==='no'?'—':'(el atacante)';}
+    if(!esV&&!esA){if(d.fin===64504){malos++;quien.push(NOMBRE[a]);}else if(d.fin!==64501)perdidos++;}
+    const r=d.pref?R.rib[a][d.pref]:null;
+    const tr=document.createElement('tr');
+    tr.innerHTML='<td>'+NOMBRE[a]+' (AS'+a+')</td><td>'+(ROV[a]?'sí':'no')+'</td><td>'+(d.pref||'—')+'</td><td>'+(r?(r.nb===null?'(origen)':r.path.join(' ')):'—')+'</td><td class="'+(col==='mal'?'mal':'')+'">'+txt+'</td>';
+    tb.appendChild(tr);estado[a]={color:col};
+  });
+  dibujarMapa($('#bgp2-svg'),REL0,estado,null,null);
+  let m;
+  if(ata==='no')m='Sin ataque, el tráfico de todos los sistemas autónomos llega al servidor de Nube Ejemplo por el camino que su política prefiere: Fibra Ejemplo, por ejemplo, directo por el punto de intercambio, donde es par de Nube Ejemplo.';
+  else{
+    m='Con este ataque, <b>'+malos+' de 8</b> sistemas autónomos mandan su tráfico a 203.0.113.10 al atacante'+(malos?': '+quien.join(', ')+'. ':'. ');
+    if(ata.indexOf('25')===0&&malos>0)m+='Un prefijo más específico gana por la regla del prefijo más largo del capítulo 4 sin importar la preferencia local ni el largo del camino: el tráfico no «elige» el camino del atacante, lo obliga la tabla de reenvío. ';
+    if(ata.indexOf('24')===0&&malos>0)m+='Con el mismo prefijo hay competencia: cada sistema decide con su política, y por eso solo se desvían los que ven al atacante como cliente o con un camino mejor. ';
+    if(malos===0)m+='El anuncio inválido murió en la frontera: quien valida lo descarta y no se lo pasa a nadie, así que los que están detrás no lo ven. ';
+    if(ata.slice(-1)==='f'&&ata.indexOf('24')===0)m+='Con el origen falsificado el anuncio del /24 parece válido (origen AS64501 y longitud 24): RPKI no lo detecta. Hacen falta otras defensas, como las de ASPA. ';
+    if(ata.slice(-1)==='f'&&ata.indexOf('25')===0)m+='Falsificar el origen no salva el anuncio del /25: sigue siendo más específico que la longitud máxima del ROA, y por eso la longitud máxima importa. ';
+    if(perdidos)m+=perdidos+' sistema'+(perdidos===1?'':'s')+' quedó sin ruta.';
+  }
+  $('#bgp2-out').innerHTML='<span>'+m+'</span>';
+}
+fijar('');
+})();
+</script>
+</body>
+</html>

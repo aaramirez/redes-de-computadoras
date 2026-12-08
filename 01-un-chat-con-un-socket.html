@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Un chat con un socket · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="un-chat-con-un-socket">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 01 DE 14</span><h1>Un chat con un *socket*: la red vista desde el programa</h1><p class="lede">Para un programa, la red es un número que se lee y se escribe. Todo lo que hay debajo (rutas, retransmisiones, cables) queda escondido detrás de cuatro llamadas al sistema. Este capítulo empieza por ahí: escribes un chat de verdad, con un servidor y varios clientes, y descubres cuánto trabajo hace la red por ti y cuánto no. Ese chat recorrerá todo el curso.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Qué ve un programa de la red: un descriptor que se lee y se escribe</h2><div class="prose"><p>Cuando mandas un mensaje desde un chat, el programa no sabe nada de cables, de routers ni de Internet. Lo que tiene en la mano es un número entero, por ejemplo 4, y dos operaciones: escribir en él y leer de él. Eso es todo. La red es, para el programa, un archivo muy particular.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en una línea telefónica directa entre dos oficinas. Quien trabaja en una oficina levanta el auricular y habla; no sabe si la llamada pasa por un cable de cobre, por una fibra o por un satélite, ni cuántas centrales atraviesa. Solo sabe que lo que dice llega al otro extremo y que lo que el otro dice llega a su oído. El <i>socket</i> es ese auricular.</p></div><div class="prose"><p>Un <b>descriptor de archivo</b> (<i>file descriptor</i>, fd) es el número con el que el sistema operativo identifica algo que el programa puede leer o escribir: un archivo, una terminal, una tubería o una conexión de red. El núcleo (<i>kernel</i>) guarda detrás de ese número toda la información real. Si quieres ver cómo el sistema operativo reparte esos números y cómo se cruza la frontera entre tu programa y el núcleo, está en <a href="https://aaramirez.github.io/sistemas-operativos/02-llamadas-al-sistema.html" target="_blank" rel="noopener">Llamadas al sistema</a>, del curso de Sistemas operativos.</p><p>Un <b>conector</b> (<i>socket</i>) es el descriptor que representa un extremo de una comunicación por la red. Con él, el programa hace cuatro cosas: crea el extremo, lo conecta con otro, envía bytes y recibe bytes. Debajo, el núcleo ejecuta el protocolo de transporte (por ejemplo <b>TCP</b>, <i>Transmission Control Protocol</i>, protocolo de control de la transmisión), el de red (<b>IP</b>, <i>Internet Protocol</i>, protocolo de Internet) y maneja la tarjeta de red.</p></div><figure class="fig fig-capas" id="01-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:760px" role="img" aria-label="Capas entre el programa del chat y el cable. Arriba el programa, que solo ve un descriptor de archivo (fd igual a 4) y las llamadas send, recv y close. Una línea punteada marca la frontera de las llamadas al sistema. Debajo, dentro del núcleo, TCP, IP, el controlador de Ethernet o Wi-Fi y la tarjeta de red con el cable. A la derecha, lo que el programa ve y lo que no ve." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r01a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r01a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r01a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r01a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r01a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r01a-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA RED VISTA DESDE UN PROGRAMA: UN NÚMERO Y CUATRO LLAMADAS</text>
+<rect x="30" y="44" width="520" height="70" rx="6" class="c-apl"/>
+<text x="290" y="68" class="t t-b" text-anchor="middle">El programa del chat (modo usuario)</text>
+<text x="290" y="83" class="t t-s t-mono" text-anchor="middle">fd = socket(AF_INET, SOCK_STREAM)</text>
+<text x="290" y="98" class="t t-s t-mono" text-anchor="middle">send(fd, b"hola\n")   recv(fd, 4096)</text>
+<line x1="20" y1="132" x2="560" y2="132" class="ln ln-d"/>
+<text x="30" y="126" class="t t-xs t-m" text-anchor="start">llamadas al sistema</text>
+<text x="550" y="126" class="t t-xs t-m" text-anchor="end">modo núcleo</text>
+<rect x="30" y="146" width="520" height="52" rx="6" class="c-tra"/>
+<text x="290" y="168.5" class="t t-b" text-anchor="middle">TCP</text>
+<text x="290" y="183.5" class="t t-s" text-anchor="middle">segmentos, acuses y retransmisiones</text>
+<rect x="30" y="206" width="520" height="52" rx="6" class="c-red"/>
+<text x="290" y="228.5" class="t t-b" text-anchor="middle">IP</text>
+<text x="290" y="243.5" class="t t-s" text-anchor="middle">paquetes y rutas</text>
+<rect x="30" y="266" width="520" height="52" rx="6" class="c-enl"/>
+<text x="290" y="288.5" class="t t-b" text-anchor="middle">Controlador de Ethernet o Wi-Fi</text>
+<text x="290" y="303.5" class="t t-s" text-anchor="middle">tramas hacia el vecino</text>
+<rect x="30" y="326" width="520" height="52" rx="6" class="c-fis"/>
+<text x="290" y="348.5" class="t t-b" text-anchor="middle">Tarjeta de red y cable</text>
+<text x="290" y="363.5" class="t t-s" text-anchor="middle">bits como señales</text>
+<rect x="600" y="44" width="280" height="70" rx="6" class="caja"/>
+<text x="740" y="68" class="t t-b" text-anchor="middle">Lo que ve el programa</text>
+<text x="740" y="83" class="t t-s t-mono" text-anchor="middle">un número (fd = 4)</text>
+<text x="740" y="98" class="t t-s" text-anchor="middle">y las llamadas del lado izquierdo</text>
+<rect x="600" y="146" width="280" height="232" rx="6" class="caja"/>
+<text x="740" y="221" class="t t-b" text-anchor="middle">Lo que no ve</text>
+<text x="740" y="236" class="t t-s" text-anchor="middle">cuántos segmentos se usaron</text>
+<text x="740" y="251" class="t t-s" text-anchor="middle">qué ruta siguió cada paquete</text>
+<text x="740" y="266" class="t t-s" text-anchor="middle">cuántas veces se retransmitió</text>
+<text x="740" y="281" class="t t-s" text-anchor="middle">si el otro extremo es un</text>
+<text x="740" y="296" class="t t-s" text-anchor="middle">portátil o un servidor</text>
+<text x="740" y="311" class="t t-s" text-anchor="middle">si la fibra es de 1 o 10 Gbps</text>
+<line x1="550" y1="80" x2="600" y2="80" class="ln s-apl" marker-end="url(#r01a-apl)" style="stroke-width:1.8"/>
+<line x1="600" y1="262" x2="550" y2="262" class="ln ln-d" marker-end="url(#r01a-m)" style="stroke-width:1.4"/>
+<text x="575" y="252" class="t t-xs t-m" text-anchor="middle">oculto</text>
+</svg></div><figcaption><b>La red vista desde un programa.</b> Arriba, el programa del chat: solo conoce un número (<code>fd</code>) y las llamadas <code>send</code>, <code>recv</code> y <code>close</code>. La línea punteada es la frontera de las llamadas al sistema. Debajo, dentro del núcleo, TCP, IP, el controlador y la tarjeta hacen el trabajo que el programa no ve. Las capas se explican con analogías en <a href="https://aaramirez.github.io/telco/03-capas.html" target="_blank" rel="noopener">Cómo funciona un telco</a>; aquí se dan por vistas.</figcaption></figure><div class="prose"><p>Esta forma de esconder la red tiene una virtud enorme: el mismo programa funciona sobre la fibra de tu casa, sobre el Wi-Fi de una cafetería o sobre la red móvil, sin cambiar una línea. Y tiene un costo que el resto del curso va a destapar: el programa no se entera de lo que pasa debajo, y a veces necesita enterarse.</p></div></section>
+<section><h2>La API de <i>sockets</i> de Berkeley (1983): <code>socket</code>, <code>bind</code>, <code>listen</code>, <code>accept</code>, <code>connect</code></h2><div class="prose"><p>Una <b>API</b> (<i>Application Programming Interface</i>, interfaz de programación de aplicaciones) es el conjunto de llamadas que un sistema ofrece a los programas. La de los <i>sockets</i> nació en la Universidad de California en Berkeley y se publicó con el sistema 4.2BSD (<i>Berkeley Software Distribution</i>), en 1983. Se convirtió en la interfaz estándar de Unix y de Linux, la copió Windows con el nombre de Winsock (<i>Windows Sockets</i>, conectores de Windows) y la usan Python, Java, Go, Rust y casi cualquier lenguaje, con pocos cambios.</p><p>El modelo que acompaña a la API es <b>cliente-servidor</b> (<i>client-server</i>): un programa, el <b>servidor</b>, está esperando en una dirección conocida; otro, el <b>cliente</b>, toma la iniciativa de conectarse. La asimetría importa: el servidor no sabe cuándo ni de dónde vendrá un cliente, y el cliente necesita saber dónde está el servidor. Por eso las llamadas de cada lado son distintas.</p><div class="tbl"><table><thead><tr><th>Llamada</th><th>La usa</th><th>Qué hace</th></tr></thead><tbody><tr><td><code>socket()</code></td><td>ambos</td><td>Crea un extremo y devuelve su descriptor</td></tr><tr><td><code>bind()</code></td><td>el servidor</td><td>Asocia el <i>socket</i> con un puerto local, el «buzón» donde espera</td></tr><tr><td><code>listen()</code></td><td>el servidor</td><td>Marca el <i>socket</i> como pasivo: acepta conexiones nuevas</td></tr><tr><td><code>accept()</code></td><td>el servidor</td><td>Se bloquea hasta que llega un cliente y devuelve un <i>socket</i> <b>nuevo</b> para esa conexión</td></tr><tr><td><code>connect()</code></td><td>el cliente</td><td>Pide la conexión a una dirección y un puerto, y regresa cuando se estableció</td></tr><tr><td><code>send()</code> / <code>recv()</code></td><td>ambos</td><td>Envían y reciben bytes por una conexión establecida</td></tr><tr><td><code>close()</code></td><td>ambos</td><td>Cierra el extremo</td></tr></tbody></table></div><p>Fíjate en una sutileza que confunde a casi todo el mundo la primera vez: <code>accept</code> devuelve un <i>socket</i> distinto del que escucha. El <i>socket</i> de escucha sigue en su puerto, esperando más clientes; cada conexión aceptada tiene su propio descriptor.</p></div><figure class="fig fig-flujo" id="01-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 650" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de las llamadas de sockets. Servidor del chat: 1 socket, 2 bind al puerto 5050, 3 listen, 4 accept que se bloquea. Cliente, el extremo A: 5 socket, 6 connect al 203.0.113.10 puerto 5050. Se intercambian SYN, SYN y ACK, y ACK (el saludo de tres vías), y accept devuelve un socket nuevo. 7 send de hola, el servidor lo recibe con recv y lo reenvía. 8 close del cliente, y el recv del servidor devuelve cero bytes, el fin de la conexión." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r01b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r01b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r01b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r01b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r01b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r01b-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LAS LLAMADAS DE SOCKETS, EN ORDEN: SERVIDOR A LA IZQUIERDA, CLIENTE A LA DERECHA</text>
+<rect x="60" y="40" width="220" height="46" rx="6" class="c-apl"/>
+<text x="170" y="59.5" class="t t-b" text-anchor="middle">Servidor del chat</text>
+<text x="170" y="74.5" class="t t-xs t-mono" text-anchor="middle">203.0.113.10, puerto 5050</text>
+<rect x="620" y="40" width="220" height="46" rx="6" class="c-apl"/>
+<text x="730" y="59.5" class="t t-b" text-anchor="middle">Cliente: el extremo A</text>
+<text x="730" y="74.5" class="t t-xs t-mono" text-anchor="middle">192.168.1.23</text>
+<line x1="170" y1="86" x2="170" y2="630" class="vida"/>
+<line x1="730" y1="86" x2="730" y2="630" class="vida"/>
+<rect x="45" y="98" width="250" height="28" rx="6" class="c-apl"/>
+<text x="170" y="116" class="t t-s t-mono" text-anchor="middle">① socket() → fd 3</text>
+<rect x="45" y="138" width="250" height="28" rx="6" class="c-apl"/>
+<text x="170" y="156" class="t t-s t-mono" text-anchor="middle">② bind(("", 5050))</text>
+<rect x="45" y="178" width="250" height="28" rx="6" class="c-apl"/>
+<text x="170" y="196" class="t t-s t-mono" text-anchor="middle">③ listen()</text>
+<rect x="35" y="218" width="270" height="28" rx="6" class="c-apl"/>
+<text x="170" y="236" class="t t-s t-mono" text-anchor="middle">④ accept()  se queda esperando</text>
+<rect x="605" y="258" width="250" height="28" rx="6" class="c-apl"/>
+<text x="730" y="276" class="t t-s t-mono" text-anchor="middle">⑤ socket() → fd 3</text>
+<rect x="585" y="298" width="290" height="28" rx="6" class="c-apl"/>
+<text x="730" y="316" class="t t-s t-mono" text-anchor="middle">⑥ connect(("203.0.113.10", 5050))</text>
+<line x1="595" y1="352" x2="180" y2="352" class="ln s-tra" marker-end="url(#r01b-tra)" style="stroke-width:1.8"/>
+<text x="450" y="345" class="t t-s t-b k-tra" text-anchor="middle">SYN</text>
+<line x1="180" y1="382" x2="595" y2="382" class="ln s-tra" marker-end="url(#r01b-tra)" style="stroke-width:1.8"/>
+<text x="450" y="375" class="t t-s t-b k-tra" text-anchor="middle">SYN + ACK</text>
+<line x1="595" y1="412" x2="180" y2="412" class="ln s-tra" marker-end="url(#r01b-tra)" style="stroke-width:1.8"/>
+<text x="450" y="405" class="t t-s t-b k-tra" text-anchor="middle">ACK</text>
+<text x="450" y="430" class="t t-xs t-m" text-anchor="middle">el saludo de tres vías lo hace el núcleo</text>
+<rect x="35" y="438" width="270" height="28" rx="6" class="c-red"/>
+<text x="170" y="456" class="t t-s t-mono" text-anchor="middle">accept() devuelve fd 4, nuevo</text>
+<rect x="635" y="438" width="190" height="28" rx="6" class="c-red"/>
+<text x="730" y="456" class="t t-s t-mono" text-anchor="middle">connect() regresa</text>
+<rect x="630" y="486" width="200" height="28" rx="6" class="c-apl"/>
+<text x="730" y="504" class="t t-s t-mono" text-anchor="middle">send(fd, b"hola\n")</text>
+<line x1="636" y1="524" x2="176" y2="524" class="ln s-tra" marker-end="url(#r01b-tra)" style="stroke-width:1.8"/>
+<text x="450" y="517" class="t t-s t-b k-tra" text-anchor="middle">5 bytes por la conexión</text>
+<rect x="65" y="538" width="210" height="28" rx="6" class="c-apl"/>
+<text x="170" y="556" class="t t-s t-mono" text-anchor="middle">recv(4) → b'hola\n'</text>
+<rect x="25" y="576" width="290" height="28" rx="6" class="c-apl"/>
+<text x="170" y="594" class="t t-s t-mono" text-anchor="middle">sendall(...) "[ip:puerto] hola\n"</text>
+<rect x="670" y="576" width="120" height="28" rx="6" class="c-fis"/>
+<text x="730" y="594" class="t t-s t-mono" text-anchor="middle">close()</text>
+<line x1="676" y1="612" x2="176" y2="612" class="ln s-fis" marker-end="url(#r01b-fis)" style="stroke-width:1.8"/>
+<text x="450" y="605" class="t t-s t-b k-fis" text-anchor="middle">FIN</text>
+<text x="320" y="626" class="t t-xs t-m" text-anchor="start">recv() devuelve b'' (cero bytes): el otro cerró</text>
+</svg></div><figcaption><b>Las llamadas de sockets, en orden.</b> El servidor del chat prepara su extremo (①–③) y se queda esperando en <code>accept</code> (④). El cliente crea el suyo (⑤) y llama a <code>connect</code> (⑥): el núcleo hace el saludo de tres vías (SYN, <i>synchronize</i>; ACK, <i>acknowledgement</i>, acuse de recibo: SYN, SYN + ACK, ACK), que se explica en el capítulo 8, y <code>accept</code> devuelve un descriptor nuevo. Luego <code>send</code> y <code>recv</code> mueven bytes, y <code>close</code> termina con un <code>recv</code> de cero bytes en el otro extremo.</figcaption></figure><div class="prose"><p>Con esto ya se puede escribir en Python el esqueleto de un servidor. Python expone la misma API casi sin cambios, en el módulo <code>socket</code> de su biblioteca estándar:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import socket</span>
+<span class="ln"></span>
+<span class="ln">servidor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)  # ① crea el extremo</span>
+<span class="ln">servidor.bind(("127.0.0.1", 5050))                            # ② lo ata al puerto 5050</span>
+<span class="ln">servidor.listen()                                             # ③ acepta conexiones</span>
+<span class="ln">conexion, direccion = servidor.accept()                       # ④ espera a un cliente</span>
+<span class="ln">print("llegó", direccion)                                     # ('127.0.0.1', 50061)</span>
+<span class="ln">datos = conexion.recv(4096)                                   # hasta 4096 bytes</span>
+<span class="ln">conexion.sendall(datos)                                       # los devuelve (eco)</span>
+<span class="ln">conexion.close()</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p><code>AF_INET</code> significa «direcciones IPv4» (<i>Internet Protocol version 4</i>, versión 4 del protocolo de Internet) y <code>SOCK_STREAM</code> significa «un flujo de bytes confiable», que es TCP. Si todavía no has visto qué es una dirección IP o un puerto, la siguiente sección los explica.</p></div></section>
+<section><h2>Puertos y la pareja de direcciones que identifica una conexión</h2><div class="prose"><p>Una dirección IP identifica un equipo (más precisamente, una interfaz de red). Pero en un equipo corren decenas de programas con conexiones abiertas a la vez: el navegador, el correo, el chat. ¿A cuál de ellos va cada paquete que llega? Para eso existen los <b>puertos</b> (<i>ports</i>): un número de 16 bits (de 0 a 65.535) que el protocolo de transporte agrega a cada paquete para repartirlos entre los programas.</p></div><div class="analogia"><b>Imagínalo así</b><p>La dirección IP es la dirección de un edificio de oficinas; el puerto es el número de la oficina. El mensajero deja el sobre en la portería del edificio, y alguien lo lleva a la oficina que dice el sobre. Un edificio puede tener 65.536 oficinas.</p></div><div class="prose"><p>Los puertos se reparten por costumbre y por reglas de la IANA (<i>Internet Assigned Numbers Authority</i>, autoridad de asignación de números de Internet):</p><ul><li><b>Puertos bien conocidos</b> (<i>well-known</i>), de 0 a 1.023: los servicios estándar, como el 80 de HTTP (<i>Hypertext Transfer Protocol</i>), el 443 de HTTPS (<i>HTTP Secure</i>) o el 53 de DNS (<i>Domain Name System</i>, sistema de nombres de dominio). En sistemas Unix, abrirlos exige privilegios.</li><li><b>Puertos registrados</b>, de 1.024 a 49.151: aplicaciones concretas. El 5050 del chat de este curso es uno de estos; lo elegimos porque no choca con servicios comunes.</li><li><b>Puertos efímeros</b> (<i>ephemeral</i>), el resto: el cliente no elige el suyo; el sistema le asigna uno libre al llamar a <code>connect</code>. El intervalo cambia con el sistema (el de la IANA es de 49.152 a 65.535, y Linux usa por omisión de 32.768 a 60.999).</li></ul><p>La consecuencia importante es esta: <b>una conexión no se identifica por un puerto, sino por cuatro valores</b>: la dirección y el puerto de origen, y la dirección y el puerto de destino. Es lo que se llama la <b>cuádrupla</b> (<i>four-tuple</i>, a veces <i>5-tuple</i> si se cuenta el protocolo). Mientras la cuádrupla sea distinta, dos conexiones pueden coexistir aunque compartan tres de los cuatro valores.</p></div><figure class="fig fig-esquema" id="01-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:760px" role="img" aria-label="Tres conexiones al mismo servidor, 203.0.113.10 puerto 5050. Cada conexión se identifica por cuatro valores: dirección y puerto de origen, dirección y puerto de destino. Dos conexiones vienen del extremo A, que el servidor ve como 198.51.100.130 con los puertos 40213 y 40217, y una del extremo B, 192.0.2.201 puerto 61844. El mismo puerto de destino, 5050, aparece en las tres. Un socket de escucha en 203.0.113.10:5050 las recibe." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r01c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r01c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r01c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r01c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r01c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r01c-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UNA CONEXIÓN ES UNA CUÁDRUPLA: CUATRO VALORES, Y NO SE REPITE</text>
+<text x="140" y="56" class="t t-xs t-b t-m" text-anchor="middle">IP de origen</text>
+<text x="370" y="56" class="t t-xs t-b t-m" text-anchor="middle">puerto de origen</text>
+<text x="595" y="56" class="t t-xs t-b t-m" text-anchor="middle">IP de destino</text>
+<text x="795" y="56" class="t t-xs t-b t-m" text-anchor="middle">puerto de destino</text>
+<rect x="40" y="70" width="200" height="36" rx="6" class="c-red"/>
+<text x="140" y="92" class="t t-mono" text-anchor="middle">198.51.100.130</text>
+<rect x="270" y="70" width="200" height="36" rx="6" class="c-red"/>
+<text x="370" y="92" class="t t-mono" text-anchor="middle">40213</text>
+<rect x="500" y="70" width="190" height="36" rx="6" class="caja"/>
+<text x="595" y="92" class="t t-mono" text-anchor="middle">203.0.113.10</text>
+<rect x="720" y="70" width="150" height="36" rx="6" class="caja"/>
+<text x="795" y="92" class="t t-mono" text-anchor="middle">5050</text>
+<text x="40" y="124" class="t t-xs t-m" text-anchor="start">extremo A, conexión 1</text>
+<rect x="40" y="140" width="200" height="36" rx="6" class="c-red"/>
+<text x="140" y="162" class="t t-mono" text-anchor="middle">198.51.100.130</text>
+<rect x="270" y="140" width="200" height="36" rx="6" class="c-red"/>
+<text x="370" y="162" class="t t-mono" text-anchor="middle">40217</text>
+<rect x="500" y="140" width="190" height="36" rx="6" class="caja"/>
+<text x="595" y="162" class="t t-mono" text-anchor="middle">203.0.113.10</text>
+<rect x="720" y="140" width="150" height="36" rx="6" class="caja"/>
+<text x="795" y="162" class="t t-mono" text-anchor="middle">5050</text>
+<text x="40" y="194" class="t t-xs t-m" text-anchor="start">extremo A, conexión 2</text>
+<rect x="40" y="210" width="200" height="36" rx="6" class="c-tra"/>
+<text x="140" y="232" class="t t-mono" text-anchor="middle">192.0.2.201</text>
+<rect x="270" y="210" width="200" height="36" rx="6" class="c-tra"/>
+<text x="370" y="232" class="t t-mono" text-anchor="middle">61844</text>
+<rect x="500" y="210" width="190" height="36" rx="6" class="caja"/>
+<text x="595" y="232" class="t t-mono" text-anchor="middle">203.0.113.10</text>
+<rect x="720" y="210" width="150" height="36" rx="6" class="caja"/>
+<text x="795" y="232" class="t t-mono" text-anchor="middle">5050</text>
+<text x="40" y="264" class="t t-xs t-m" text-anchor="start">extremo B</text>
+<rect x="40" y="290" width="380" height="46" rx="6" class="c-apl"/>
+<text x="230" y="309.5" class="t t-b" text-anchor="middle">Socket de escucha</text>
+<text x="230" y="324.5" class="t t-xs t-mono" text-anchor="middle">203.0.113.10:5050, estado LISTEN</text>
+<rect x="480" y="290" width="380" height="46" rx="6" class="caja"/>
+<text x="670" y="309.5" class="t t-b" text-anchor="middle">El mismo puerto 5050 sirve a todos</text>
+<text x="670" y="324.5" class="t t-s" text-anchor="middle">lo que distingue una conexión es la cuádrupla</text>
+<text x="40" y="376" class="t t-s t-m" text-anchor="start">Dos conexiones del mismo equipo se distinguen por el puerto de origen; dos equipos distintos, por la IP.</text>
+<text x="40" y="396" class="t t-s t-m" text-anchor="start">El servidor ve las direcciones de «afuera»: 198.51.100.130 es la que el operador asigna a la casa (se explica en el capítulo de NAT).</text>
+</svg></div><figcaption><b>Tres conexiones, un solo puerto de servidor.</b> El servidor del chat (<code>203.0.113.10</code>, puerto 5050) recibe dos conexiones del extremo A, que el servidor ve como <code>198.51.100.130</code> con puertos de origen distintos, y una del extremo B. Las tres comparten el puerto de destino; lo que las distingue es la cuádrupla completa. El socket de escucha es uno solo y es otro objeto distinto de las tres conexiones.</figcaption></figure><div class="prose"><p>Hay un detalle que el diagrama deja ver sin explicarlo: el extremo A tiene la dirección privada <code>192.168.1.23</code> dentro de su casa, pero el servidor lo ve como <code>198.51.100.130</code>. Entre una y otra, un equipo del operador traduce las direcciones. Esa traducción (NAT, <i>Network Address Translation</i>) rompe una suposición cómoda del modelo cliente-servidor y es el tema del capítulo 12.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira las conexiones abiertas de tu computador</h3></div><p>Vas a listar las conexiones TCP de tu equipo mientras navegas. Los comandos solo leen: no abren ni cierran nada. Abre antes tres o cuatro pestañas del navegador en sitios distintos.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Get-NetTCPConnection -State Established | Select-Object LocalAddress,LocalPort,RemoteAddress,RemotePort | Sort-Object RemoteAddress | Format-Table</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>netstat -an</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>netstat -an -p tcp</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>lsof -i -P -n</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ss -tan</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre el primer comando de tu sistema y busca las líneas con estado <code>ESTABLISHED</code> (establecida).</span></li><li><span>Anota los puertos remotos: ¿cuántos son 443? Abre una pestaña nueva, vuelve a correr el comando y compara.</span></li><li><span>En <code>LISTEN</code> están los <i>sockets</i> de escucha: programas de tu equipo que esperan clientes.</span></li></ol><p><b>Qué observar:</b> cada conexión es una pareja de direcciones y puertos. El puerto local es alto y distinto en cada una (el efímero que asignó el sistema), mientras que el puerto remoto se repite (443 para la mayoría de las páginas, porque es HTTPS). Si dos conexiones van al mismo servidor, comparten tres valores de la cuádrupla y se distinguen solo por el puerto local.</p></div></section>
+<section><h2>Flujo de bytes o datagramas: <code>SOCK_STREAM</code> frente a <code>SOCK_DGRAM</code></h2><div class="prose"><p>La API de <i>sockets</i> ofrece dos estilos de comunicación, y escoger uno es la primera decisión de diseño de cualquier programa de red.</p><p><b><code>SOCK_STREAM</code></b> (flujo, <i>stream</i>) entrega <b>un flujo continuo de bytes, en orden y sin pérdidas</b>. Es lo que ofrece TCP. Para el programa, la conexión se parece a una tubería: lo que entra por un extremo sale por el otro, en el mismo orden. Pero el flujo <b>no tiene fronteras</b>: si envías 5 bytes y luego 9, el receptor puede leer 14 de una vez, o 3 y luego 11. TCP no sabe qué es un «mensaje». El que quiera mensajes tiene que marcar dónde termina cada uno; nuestro chat lo hace con un salto de línea.</p><p><b><code>SOCK_DGRAM</code></b> (datagrama, <i>datagram</i>) entrega <b>paquetes sueltos con sus fronteras intactas</b>, pero sin ninguna garantía. Es lo que ofrece <b>UDP</b> (<i>User Datagram Protocol</i>, protocolo de datagramas de usuario). Cada <code>sendto</code> es un paquete y cada <code>recvfrom</code> recibe exactamente uno. Pero un datagrama puede perderse, duplicarse o llegar en otro orden, y el protocolo no avisa.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un flujo es una llamada telefónica: no hay mensajes, hay una conversación continua, y lo que dices llega en el orden en que lo dijiste. Un datagrama es una postal: cada una es una pieza completa e independiente, pero pueden llegar tarde, en otro orden o no llegar.</p></div><figure class="fig fig-comparacion" id="01-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 430" style="min-width:760px" role="img" aria-label="Comparación de SOCK_STREAM y SOCK_DGRAM con los mismos tres envíos de 5, 9 y 5 bytes. Con SOCK_STREAM los 19 bytes forman un flujo continuo sin fronteras y el receptor puede recibirlos en lecturas de 7 y 12 bytes. Con SOCK_DGRAM llegan tres datagramas con sus fronteras, de 5, 9 y 5 bytes, y cualquiera puede perderse o llegar en otro orden." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r01d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r01d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r01d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r01d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r01d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r01d-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">TRES ENVÍOS DE 5, 9 Y 5 BYTES: LO QUE VE EL RECEPTOR</text>
+<text x="225" y="52" class="t t-b" text-anchor="middle">SOCK_STREAM (TCP): un flujo de bytes</text>
+<text x="675" y="52" class="t t-b" text-anchor="middle">SOCK_DGRAM (UDP): datagramas</text>
+<line x1="450" y1="40" x2="450" y2="400" class="vida"/>
+<text x="30" y="82" class="t t-s t-m" text-anchor="start">el emisor llama tres veces a send:</text>
+<rect x="30" y="92" width="128" height="30" rx="6" class="c-apl"/>
+<text x="94" y="111" class="t t-s" text-anchor="middle">send #1: 5 B</text>
+<rect x="168" y="92" width="128" height="30" rx="6" class="c-tra"/>
+<text x="232" y="111" class="t t-s" text-anchor="middle">send #2: 9 B</text>
+<rect x="306" y="92" width="128" height="30" rx="6" class="c-red"/>
+<text x="370" y="111" class="t t-s" text-anchor="middle">send #3: 5 B</text>
+<text x="30" y="160" class="t t-s t-m" text-anchor="start">la red entrega un flujo continuo:</text>
+<rect x="30" y="172" width="20" height="26" class="c-apl"/>
+<rect x="51" y="172" width="20" height="26" class="c-apl"/>
+<rect x="72" y="172" width="20" height="26" class="c-apl"/>
+<rect x="93" y="172" width="20" height="26" class="c-apl"/>
+<rect x="114" y="172" width="20" height="26" class="c-apl"/>
+<rect x="135" y="172" width="20" height="26" class="c-tra"/>
+<rect x="156" y="172" width="20" height="26" class="c-tra"/>
+<rect x="177" y="172" width="20" height="26" class="c-tra"/>
+<rect x="198" y="172" width="20" height="26" class="c-tra"/>
+<rect x="219" y="172" width="20" height="26" class="c-tra"/>
+<rect x="240" y="172" width="20" height="26" class="c-tra"/>
+<rect x="261" y="172" width="20" height="26" class="c-tra"/>
+<rect x="282" y="172" width="20" height="26" class="c-tra"/>
+<rect x="303" y="172" width="20" height="26" class="c-tra"/>
+<rect x="324" y="172" width="20" height="26" class="c-red"/>
+<rect x="345" y="172" width="20" height="26" class="c-red"/>
+<rect x="366" y="172" width="20" height="26" class="c-red"/>
+<rect x="387" y="172" width="20" height="26" class="c-red"/>
+<rect x="408" y="172" width="20" height="26" class="c-red"/>
+<text x="30" y="222" class="t t-s t-m" text-anchor="start">el receptor llama a recv y recibe, por ejemplo:</text>
+<rect x="30" y="234" width="146" height="30" rx="4" class="caja"/>
+<text x="103" y="253" class="t t-s" text-anchor="middle">recv #1: 7 B</text>
+<rect x="182" y="234" width="248" height="30" rx="4" class="caja"/>
+<text x="306" y="253" class="t t-s" text-anchor="middle">recv #2: 12 B</text>
+<text x="30" y="292" class="t t-s t-b" text-anchor="start">Las fronteras de los send se perdieron.</text>
+<text x="30" y="312" class="t t-s" text-anchor="start">Cada recv puede devolver 1 byte, 19 o cualquier trozo:</text>
+<text x="30" y="330" class="t t-s" text-anchor="start">el protocolo del chat pone la frontera con «\n».</text>
+<text x="480" y="82" class="t t-s t-m" text-anchor="start">el emisor llama tres veces a sendto:</text>
+<rect x="480" y="92" width="128" height="30" rx="6" class="c-apl"/>
+<text x="544" y="111" class="t t-s" text-anchor="middle">sendto #1: 5 B</text>
+<rect x="618" y="92" width="128" height="30" rx="6" class="c-tra"/>
+<text x="682" y="111" class="t t-s" text-anchor="middle">sendto #2: 9 B</text>
+<rect x="756" y="92" width="128" height="30" rx="6" class="c-red"/>
+<text x="820" y="111" class="t t-s" text-anchor="middle">sendto #3: 5 B</text>
+<text x="480" y="160" class="t t-s t-m" text-anchor="start">cada uno viaja como un paquete aparte:</text>
+<rect x="480" y="172" width="100" height="26" rx="6" class="c-apl"/>
+<text x="530" y="189" class="t t-s" text-anchor="middle">5 B</text>
+<rect x="600" y="172" width="120" height="26" rx="6" class="c-tra ln-d"/>
+<text x="660" y="189" class="t t-s" text-anchor="middle">9 B (perdido)</text>
+<rect x="740" y="172" width="100" height="26" rx="6" class="c-red"/>
+<text x="790" y="189" class="t t-s" text-anchor="middle">5 B</text>
+<text x="480" y="222" class="t t-s t-m" text-anchor="start">el receptor llama a recvfrom y recibe:</text>
+<rect x="480" y="234" width="110" height="30" rx="6" class="caja"/>
+<text x="535" y="253" class="t t-s" text-anchor="middle">recvfrom: 5 B</text>
+<rect x="600" y="234" width="110" height="30" rx="6" class="caja"/>
+<text x="655" y="253" class="t t-s" text-anchor="middle">recvfrom: 5 B</text>
+<text x="480" y="292" class="t t-s t-b" text-anchor="start">Las fronteras se conservan, pero nada garantiza</text>
+<text x="480" y="312" class="t t-s t-b" text-anchor="start">que lleguen todos ni en el mismo orden:</text>
+<text x="480" y="330" class="t t-s" text-anchor="start">ese trabajo es de la aplicación (capítulo 7).</text>
+<text x="450" y="400" class="t t-xs t-m" text-anchor="middle">Los 19 bytes de la izquierda son: «hola\n», «¿y tú?\n» (9 bytes en UTF-8) y «bien\n».</text>
+</svg></div><figcaption><b>Los mismos tres envíos, vistos por el receptor.</b> A la izquierda, con <code>SOCK_STREAM</code> los 19 bytes son un flujo y el receptor los lee como pueda: aquí, en trozos de 7 y 12. A la derecha, con <code>SOCK_DGRAM</code> cada envío llega por separado y con su frontera, si es que llega: el segundo se perdió.</figcaption></figure><div class="prose"><p>La elección no es de gusto: TCP resuelve la pérdida y el orden por ti, a cambio de latencia y de otros costos que se estudian en los capítulos 8 y 9. UDP te deja todo a ti, y por eso es la base de protocolos que necesitan control fino, como QUIC (se pronuncia como <i>quick</i>, «rápido»; capítulo 10), la voz y el juego en línea. Construiremos las dos versiones del chat: este capítulo usa TCP y el capítulo 7 reconstruye la confiabilidad a mano sobre UDP.</p><p>El mismo sistema ofrece algo más: <code>getaddrinfo</code>, que convierte un nombre como <code>chat.redes.example</code> en una o varias direcciones. Cómo funciona esa traducción es el tema del capítulo 11.</p></div></section>
+<section><h2>El chat, versión 1: un servidor que atiende a varios clientes</h2><div class="prose"><p>Ya tenemos lo necesario para el chat. Las reglas del protocolo, que es muy simple:</p><ul><li>Cada mensaje es <b>una línea de texto en UTF-8</b> (<i>Unicode Transformation Format</i>, la forma de codificar el texto en bytes), terminada en <code>\n</code>. (Las letras sin tilde ocupan 1 byte y la «ñ» o la «ú», 2.)</li><li>El servidor, por cada línea recibida, la <b>reenvía a todos los clientes conectados</b> (incluido el que la envió) con el formato <code>[ip:puerto] texto</code>.</li><li>El puerto es el <b>TCP 5050</b>. En tu equipo todo corre en <code>127.0.0.1</code>; en la historia del curso, el servidor vive en la nube como <code>chat.redes.example</code>.</li></ul><p>Tendremos <b>dos usuarios sin nombre</b>: el extremo A, tu portátil en casa, y el extremo B, un teléfono en la red móvil.</p><p>Crea una carpeta de trabajo y un entorno virtual (el entorno aísla las bibliotecas de este curso; la versión 1 no instala ninguna). Primero el servidor, <code>chat_v1_servidor.py</code>, con un hilo (<i>thread</i>, una línea de ejecución dentro de un programa) por cliente:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Chat v1, servidor con un hilo por cliente. TCP, puerto 5050."""</span>
+<span class="ln">import socket</span>
+<span class="ln">import threading</span>
+<span class="ln"></span>
+<span class="ln">HOST, PUERTO = "127.0.0.1", 5050</span>
+<span class="ln">clientes = {}              # socket -&gt; "ip:puerto"</span>
+<span class="ln">cerrojo = threading.Lock()  # la tabla la tocan varios hilos</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def difundir(linea: bytes) -&gt; None:</span>
+<span class="ln">    with cerrojo:</span>
+<span class="ln">        for s in list(clientes):</span>
+<span class="ln">            try:</span>
+<span class="ln">                s.sendall(linea)</span>
+<span class="ln">            except OSError:</span>
+<span class="ln">                pass  # el hilo de ese cliente lo dará de baja</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def atender(conexion: socket.socket, direccion) -&gt; None:</span>
+<span class="ln">    nombre = f"{direccion[0]}:{direccion[1]}"</span>
+<span class="ln">    with cerrojo:</span>
+<span class="ln">        clientes[conexion] = nombre</span>
+<span class="ln">    print("entra", nombre, flush=True)</span>
+<span class="ln">    try:</span>
+<span class="ln">        with conexion.makefile("rb") as entrada:  # lee línea por línea</span>
+<span class="ln">            for linea in entrada:                 # termina cuando el otro cierra</span>
+<span class="ln">                texto = linea.decode("utf-8", "replace").rstrip("\r\n")</span>
+<span class="ln">                difundir(f"[{nombre}] {texto}\n".encode("utf-8"))</span>
+<span class="ln">    except OSError:</span>
+<span class="ln">        pass</span>
+<span class="ln">    finally:</span>
+<span class="ln">        with cerrojo:</span>
+<span class="ln">            clientes.pop(conexion, None)</span>
+<span class="ln">        conexion.close()</span>
+<span class="ln">        print("sale", nombre, flush=True)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def main() -&gt; None:</span>
+<span class="ln">    servidor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)</span>
+<span class="ln">    servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)</span>
+<span class="ln">    servidor.bind((HOST, PUERTO))</span>
+<span class="ln">    servidor.listen()</span>
+<span class="ln">    print(f"escuchando en {HOST}:{PUERTO}", flush=True)</span>
+<span class="ln">    while True:</span>
+<span class="ln">        conexion, direccion = servidor.accept()</span>
+<span class="ln">        threading.Thread(target=atender, args=(conexion, direccion), daemon=True).start()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    main()</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 50 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>La función <code>makefile("rb")</code> es un envoltorio que reparte el flujo de bytes en líneas: es justo la frontera que TCP no da. Ahora el cliente, <code>chat_v1_cliente.py</code>. Necesita hacer dos cosas a la vez, leer lo que escribe el usuario y recibir lo que llega del servidor, así que usa un hilo para escuchar:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Chat v1, cliente. Un hilo escucha al servidor y el principal lee el teclado."""</span>
+<span class="ln">import socket</span>
+<span class="ln">import sys</span>
+<span class="ln">import threading</span>
+<span class="ln"></span>
+<span class="ln">HOST, PUERTO = "127.0.0.1", 5050</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def escuchar(conexion: socket.socket) -&gt; None:</span>
+<span class="ln">    with conexion.makefile("rb") as entrada:</span>
+<span class="ln">        for linea in entrada:</span>
+<span class="ln">            print(linea.decode("utf-8", "replace"), end="", flush=True)</span>
+<span class="ln">    print("(el servidor cerró la conexión)", flush=True)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def main() -&gt; None:</span>
+<span class="ln">    host = sys.argv[1] if len(sys.argv) &gt; 1 else HOST</span>
+<span class="ln">    conexion = socket.create_connection((host, PUERTO))</span>
+<span class="ln">    print("conectado desde", conexion.getsockname(), flush=True)</span>
+<span class="ln">    threading.Thread(target=escuchar, args=(conexion,), daemon=True).start()</span>
+<span class="ln">    try:</span>
+<span class="ln">        for linea in sys.stdin:                       # una línea por mensaje</span>
+<span class="ln">            conexion.sendall(linea.rstrip("\r\n").encode("utf-8") + b"\n")</span>
+<span class="ln">    except KeyboardInterrupt:</span>
+<span class="ln">        pass</span>
+<span class="ln">    conexion.shutdown(socket.SHUT_WR)                 # «ya no envío más»</span>
+<span class="ln">    threading.Event().wait(0.5)                       # deja llegar lo último</span>
+<span class="ln">    conexion.close()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    main()</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 32 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div></div><div class="lab" id="01-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Dos terminales simuladas: escribe en el cliente y mira cada llamada al sistema y cada byte que llega al servidor</h3></div><p class="hint">Escribe un mensaje y envíalo desde A o desde B. Mira cada <code>send</code> del cliente (con sus bytes en hexadecimal), cada <code>recv</code> del servidor y el reenvío a los dos clientes. Luego rompe la regla: quita el «\n» (el servidor no reenvía nada, porque para él la línea no está completa), parte el envío en dos <code>send</code> (el servidor junta las partes) y escribe una «ñ» (ocupa dos bytes). Cierra A y mira el <code>recv</code> de cero bytes.</p><style>
+[id="01-lab-1"] .r1a-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+[id="01-lab-1"] .r1a-pan{border:1px solid var(--line);border-radius:8px;background:var(--card);display:grid;grid-template-rows:auto 1fr;min-width:0}
+[id="01-lab-1"] .r1a-pan>b{font:600 .78rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;padding:7px 10px;border-bottom:1px solid var(--line);color:var(--muted)}
+[id="01-lab-1"] .r1a-pan.a>b{color:var(--c-apl)}
+[id="01-lab-1"] .r1a-pan.b>b{color:var(--c-tra)}
+[id="01-lab-1"] .r1a-pan.s>b{color:var(--c-enl)}
+[id="01-lab-1"] .r1a-log{font:500 .76rem/1.5 var(--f-mono);padding:8px 10px;height:210px;overflow:auto;white-space:pre-wrap;word-break:break-all;background:var(--paper);border-radius:0 0 8px 8px}
+[id="01-lab-1"] .r1a-log .c{color:var(--c-red)}
+[id="01-lab-1"] .r1a-log .h{color:var(--muted)}
+[id="01-lab-1"] .r1a-log .e{color:var(--c-enl)}
+[id="01-lab-1"] .r1a-fila{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+[id="01-lab-1"] .r1a-fila input[type=text]{font:500 .86rem var(--f-mono);padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);flex:1;min-width:140px}
+[id="01-lab-1"] .r1a-fila label{font:500 .84rem var(--f-display);display:flex;gap:5px;align-items:center}
+</style>
+<div class="r1a-fila">
+  <input type="text" id="r1a-txt" value="hola, ñandú" aria-label="Mensaje que escribe el cliente">
+  <button type="button" class="primary" id="r1a-ea">Enviar desde A</button>
+  <button type="button" id="r1a-eb">Enviar desde B</button>
+</div>
+<div class="r1a-fila">
+  <label><input type="checkbox" id="r1a-nl" checked> terminar con «\n»</label>
+  <label><input type="checkbox" id="r1a-par"> partir en dos <code>send</code></label>
+  <button type="button" id="r1a-ca">A cierra (<code>close</code>)</button>
+  <button type="button" id="r1a-rei">Reiniciar</button>
+</div>
+<div class="r1a-cols">
+  <div class="r1a-pan a"><b>Cliente A (extremo A)</b><div class="r1a-log" id="r1a-la" aria-live="polite"></div></div>
+  <div class="r1a-pan s"><b>Servidor del chat</b><div class="r1a-log" id="r1a-ls" aria-live="polite"></div></div>
+  <div class="r1a-pan b"><b>Cliente B (extremo B)</b><div class="r1a-log" id="r1a-lb" aria-live="polite"></div></div>
+</div>
+<div class="readout texto" id="r1a-out" aria-live="polite"></div>
+<p class="hint">Cada «send» del cliente es una llamada al sistema; el servidor lee con «recv» lo que haya, sin respetar los envíos, y solo reenvía cuando completa una línea (termina en el byte 0x0A). Prueba una «ñ» (2 bytes en UTF-8), un mensaje sin «\n» (el servidor espera) y un envío partido en dos (el flujo no conserva las fronteras).</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Corre el chat versión 1 en tu equipo</h3></div><p>Vas a levantar el servidor y dos clientes en tu propio computador, en <code>127.0.0.1</code>. No sale nada a Internet. Necesitas Python 3 y tres terminales. En la primera terminal, crea la carpeta <code>redes/chat</code> y el entorno virtual; guarda dentro de ella <code>chat_v1_servidor.py</code> y <code>chat_v1_cliente.py</code> (el código de arriba) antes de arrancar el servidor:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>New-Item -ItemType Directory -Force redes/chat</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Set-Location redes/chat</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\Activate.ps1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python chat_v1_servidor.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>mkdir -p redes/chat</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd redes/chat</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python3 chat_v1_servidor.py</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la segunda y la tercera terminal (en la misma carpeta, con el entorno activado) corre un cliente en cada una:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>python chat_v1_cliente.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 chat_v1_cliente.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Escribe una línea en el primer cliente y presiona Enter: aparece en los dos con el prefijo <code>[127.0.0.1:puerto]</code>.</span></li><li><span>En una cuarta terminal, mira las conexiones del chat.</span></li><li><span>Cierra un cliente (Ctrl+C, o Ctrl+Z y Enter en Windows) y mira el aviso <code>sale</code> en el servidor.</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Get-NetTCPConnection -LocalPort 5050 | Format-Table LocalAddress,LocalPort,RemoteAddress,RemotePort,State</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>netstat -an -p tcp | grep 5050</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ss -tan | grep 5050</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> una línea en estado <code>LISTEN</code> (el <i>socket</i> de escucha en 5050) y dos conexiones establecidas, cada una vista dos veces: una desde el cliente (puerto local alto, puerto remoto 5050) y otra desde el servidor (puerto local 5050, puerto remoto alto). Son las mismas conexiones desde los dos extremos. Al terminar, detén el servidor con Ctrl+C.</p></div><div class="prose"><p>Antes de seguir, una advertencia sobre el servidor: usa un hilo por cliente y cada hilo se queda dormido en <code>recv</code> hasta que su cliente escriba. Es la forma más sencilla de pensarlo, y es lo que se hacía en los años 90. La siguiente sección pregunta qué pasa cuando los clientes son miles.</p></div></section>
+<section><h2>Atender muchas conexiones: hilos, <code>select</code>, <code>epoll</code> y el problema C10K (los modelos de concurrencia a fondo están en Backend y APIs)</h2><div class="prose"><p><code>accept</code> y <code>recv</code> <b>se bloquean</b>: el hilo que las llama se detiene hasta que haya algo. Con un solo cliente no importa. Con dos, el servidor no puede quedarse bloqueado en <code>recv</code> esperando al cliente 1 mientras el cliente 2 escribe. Hay tres salidas.</p><p><b>Un hilo por cliente.</b> Es la del servidor de arriba. Cada conexión tiene su hilo, y cada hilo se bloquea tranquilo en el suyo. El código es corto y claro, y el núcleo hace el trabajo de elegir a quién despertar. El costo es que cada hilo tiene su propia pila (<i>stack</i>, la memoria donde guarda sus llamadas y variables; en Linux se reservan 8 MiB de espacio virtual por omisión) y que el sistema operativo tiene que repartir el procesador entre todos. Los hilos y su costo se explican en <a href="https://aaramirez.github.io/sistemas-operativos/04-hilos.html" target="_blank" rel="noopener">Hilos</a>.</p><p><b>Un hilo con <code>select</code>.</b> Guarda el código siguiente como <code>chat_v1_select.py</code>. <code>select</code> es una llamada que recibe una lista de <i>sockets</i> y se bloquea hasta que <b>alguno</b> esté listo para leer; entonces regresa con los que lo están. Un solo hilo atiende a todos:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Chat v1, servidor con select: un solo hilo atiende a todos los clientes."""</span>
+<span class="ln">import select</span>
+<span class="ln">import socket</span>
+<span class="ln"></span>
+<span class="ln">HOST, PUERTO = "127.0.0.1", 5050</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def main() -&gt; None:</span>
+<span class="ln">    servidor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)</span>
+<span class="ln">    servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)</span>
+<span class="ln">    servidor.bind((HOST, PUERTO))</span>
+<span class="ln">    servidor.listen()</span>
+<span class="ln">    print(f"escuchando en {HOST}:{PUERTO} (select)", flush=True)</span>
+<span class="ln">    nombres = {}   # socket -&gt; "ip:puerto"</span>
+<span class="ln">    pendiente = {}  # socket -&gt; bytes recibidos que aún no forman una línea</span>
+<span class="ln">    while True:</span>
+<span class="ln">        listos, _, _ = select.select([servidor, *nombres], [], [])</span>
+<span class="ln">        for s in listos:</span>
+<span class="ln">            if s is servidor:</span>
+<span class="ln">                conexion, direccion = servidor.accept()</span>
+<span class="ln">                nombres[conexion] = f"{direccion[0]}:{direccion[1]}"</span>
+<span class="ln">                pendiente[conexion] = b""</span>
+<span class="ln">                print("entra", nombres[conexion], flush=True)</span>
+<span class="ln">                continue</span>
+<span class="ln">            try:</span>
+<span class="ln">                datos = s.recv(4096)</span>
+<span class="ln">            except OSError:                     # el otro extremo cortó de golpe (RST)</span>
+<span class="ln">                datos = b""</span>
+<span class="ln">            if not datos:                       # el otro extremo cerró</span>
+<span class="ln">                print("sale", nombres.pop(s), flush=True)</span>
+<span class="ln">                pendiente.pop(s)</span>
+<span class="ln">                s.close()</span>
+<span class="ln">                continue</span>
+<span class="ln">            pendiente[s] += datos</span>
+<span class="ln">            while b"\n" in pendiente[s]:        # puede haber 0, 1 o varias líneas</span>
+<span class="ln">                linea, pendiente[s] = pendiente[s].split(b"\n", 1)</span>
+<span class="ln">                texto = linea.decode("utf-8", "replace").rstrip("\r")</span>
+<span class="ln">                salida = f"[{nombres[s]}] {texto}\n".encode("utf-8")</span>
+<span class="ln">                for otro in list(nombres):</span>
+<span class="ln">                    try:</span>
+<span class="ln">                        otro.sendall(salida)</span>
+<span class="ln">                    except OSError:</span>
+<span class="ln">                        pass</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    main()</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 47 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Mira lo que el código obliga a hacer: como no se puede fiar de que un <code>recv</code> traiga una línea entera, el servidor guarda en <code>pendiente</code> lo que no ha cerrado, y busca el <code>\n</code> él mismo. Es el precio de no dejar que <code>makefile</code> lo haga por ti: el control es tuyo. El socket de escucha también está en la lista; que aparezca «listo para leer» significa que hay un cliente esperando en <code>accept</code>.</p></div><figure class="fig fig-comparacion" id="01-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="Dos formas de atender al chat. A la izquierda, un hilo por cliente: el hilo principal hace accept y crea un hilo para cada conexión, y cada hilo se bloquea en recv. A la derecha, select: un solo hilo llama a select con la lista de sockets, el núcleo devuelve los que están listos, y el hilo lee de cada uno con recv y reenvía con sendall, y vuelve a llamar a select." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r01e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r01e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r01e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r01e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r01e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r01e-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DOS FORMAS DE ATENDER A MUCHOS CLIENTES EN EL SERVIDOR DEL CHAT</text>
+<text x="215" y="52" class="t t-b" text-anchor="middle">chat_v1_servidor.py: un hilo por cliente</text>
+<text x="675" y="52" class="t t-b" text-anchor="middle">chat_v1_select.py: un hilo para todos</text>
+<line x1="450" y1="40" x2="450" y2="440" class="vida"/>
+<rect x="110" y="70" width="210" height="40" rx="6" class="c-apl"/>
+<text x="215" y="86.5" class="t t-b" text-anchor="middle">hilo principal</text>
+<text x="215" y="101.5" class="t t-xs t-mono" text-anchor="middle">while True: accept()</text>
+<line x1="215" y1="110" x2="90" y2="170" class="ln s-apl" marker-end="url(#r01e-apl)" style="stroke-width:1.4"/>
+<rect x="30" y="170" width="120" height="62" rx="6" class="c-enl"/>
+<text x="90" y="190" class="t t-s t-b" text-anchor="middle">hilo: cliente 1</text>
+<text x="90" y="205" class="t t-xs t-mono" text-anchor="middle">recv() dormido</text>
+<text x="90" y="220" class="t t-xs" text-anchor="middle">hasta que llegue</text>
+<line x1="215" y1="110" x2="230" y2="170" class="ln s-apl" marker-end="url(#r01e-apl)" style="stroke-width:1.4"/>
+<rect x="170" y="170" width="120" height="62" rx="6" class="c-enl"/>
+<text x="230" y="190" class="t t-s t-b" text-anchor="middle">hilo: cliente 2</text>
+<text x="230" y="205" class="t t-xs t-mono" text-anchor="middle">recv() dormido</text>
+<text x="230" y="220" class="t t-xs" text-anchor="middle">hasta que llegue</text>
+<line x1="215" y1="110" x2="370" y2="170" class="ln s-apl" marker-end="url(#r01e-apl)" style="stroke-width:1.4"/>
+<rect x="310" y="170" width="120" height="62" rx="6" class="c-enl"/>
+<text x="370" y="190" class="t t-s t-b" text-anchor="middle">hilo: cliente 3</text>
+<text x="370" y="205" class="t t-xs t-mono" text-anchor="middle">recv() dormido</text>
+<text x="370" y="220" class="t t-xs" text-anchor="middle">hasta que llegue</text>
+<text x="215" y="262" class="t t-s" text-anchor="middle">cada hilo tiene su pila y su estado</text>
+<text x="215" y="282" class="t t-s" text-anchor="middle">el núcleo duerme y despierta a cada uno</text>
+<text x="215" y="316" class="t t-s k-enl t-b" text-anchor="middle">+ sencillo de escribir</text>
+<text x="215" y="338" class="t t-s k-apl t-b" text-anchor="middle">− 10.000 clientes son 10.000 hilos</text>
+<text x="215" y="358" class="t t-s k-apl t-b" text-anchor="middle">− la tabla de clientes necesita un cerrojo</text>
+<rect x="530" y="70" width="290" height="52" rx="6" class="c-apl"/>
+<text x="675" y="85" class="t t-b" text-anchor="middle">un solo hilo</text>
+<text x="675" y="100" class="t t-xs t-mono" text-anchor="middle">while True:</text>
+<text x="675" y="115" class="t t-xs t-mono" text-anchor="middle">listos = select(sockets)</text>
+<rect x="530" y="150" width="290" height="40" rx="6" class="c-red"/>
+<text x="675" y="174" class="t t-s" text-anchor="middle">el núcleo devuelve solo los listos</text>
+<line x1="675" y1="122" x2="675" y2="150" class="ln s-apl" marker-end="url(#r01e-apl)" style="stroke-width:1.4"/>
+<rect x="530" y="218" width="290" height="52" rx="6" class="c-enl"/>
+<text x="675" y="240.5" class="t t-s t-b" text-anchor="middle">para cada socket listo:</text>
+<text x="675" y="255.5" class="t t-xs t-mono" text-anchor="middle">recv(); si hay línea → sendall()</text>
+<line x1="675" y1="190" x2="675" y2="218" class="ln s-red" marker-end="url(#r01e-red)" style="stroke-width:1.4"/>
+<line x1="820" y1="244" x2="840" y2="244" class="ln" marker-end="url(#r01e-m)" style="stroke-width:1.4"/>
+<line x1="840" y1="244" x2="840" y2="96" class="ln"/>
+<line x1="840" y1="96" x2="822" y2="96" class="ln" marker-end="url(#r01e-m)" style="stroke-width:1.4"/>
+<text x="675" y="300" class="t t-s" text-anchor="middle">entra un cliente nuevo: el socket de escucha</text>
+<text x="675" y="318" class="t t-s" text-anchor="middle">también está en la lista, y aparece como «listo»</text>
+<text x="675" y="346" class="t t-s k-enl t-b" text-anchor="middle">+ un hilo, sin cerrojos</text>
+<text x="675" y="366" class="t t-s k-apl t-b" text-anchor="middle">− el código se parte en un estado por cliente</text>
+<text x="675" y="386" class="t t-s k-apl t-b" text-anchor="middle">− una operación lenta detiene a todos</text>
+</svg></div><figcaption><b>Dos servidores para el mismo chat.</b> A la izquierda, <code>chat_v1_servidor.py</code>: el hilo principal acepta y crea un hilo por cliente, y cada hilo duerme en <code>recv</code>. A la derecha, <code>chat_v1_select.py</code>: un solo hilo pregunta al núcleo cuáles sockets están listos, lee de ellos, reenvía y vuelve a preguntar. Abajo de cada columna, sus ventajas y sus costos.</figcaption></figure><div class="prose"><p><b>Un hilo con <code>epoll</code></b> (y sus equivalentes). <code>select</code> tiene un defecto: en cada llamada le pasas la lista completa y el núcleo la recorre completa, aunque casi todos los clientes estén callados. Con mil clientes y diez listos, revisa mil para devolver diez. Además, en Linux solo admite descriptores de número menor a 1.024. <b><code>epoll</code></b> (Linux) y <b><code>kqueue</code></b> (BSD, <i>Berkeley Software Distribution</i>, y macOS) resuelven ambas cosas: registras los <i>sockets</i> una sola vez, el núcleo los recuerda y cada espera devuelve únicamente los que están listos. Windows lo hace con otro modelo, los puertos de terminación de E/S (IOCP, <i>I/O completion ports</i>). Python los envuelve todos en el módulo <code>selectors</code>, que elige el mejor disponible. El capítulo <a href="https://aaramirez.github.io/sistemas-operativos/12-entrada-y-salida.html" target="_blank" rel="noopener">Entrada y salida</a> de Sistemas operativos explica cómo funcionan por dentro, incluido <code>io_uring</code>, y cómo usan esto los programas (Node.js, Nginx, <code>asyncio</code>) está en <a href="https://aaramirez.github.io/backend/temario.html" target="_blank" rel="noopener">Backend y APIs</a>.</p></div><figure class="fig fig-comparacion" id="01-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 380" style="min-width:760px" role="img" aria-label="Descriptores que el núcleo revisa en cada llamada con 5 clientes listos. Con select y 100 descriptores, 100; con 1.000, 1.000; con 10.000, 10.000. Con epoll el costo sigue en 5 en los tres casos, porque solo devuelve los listos. La barra de epoll es casi invisible frente a la de select con 10.000 descriptores." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r01f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r01f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r01f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r01f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r01f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r01f-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">CUÁNTO TRABAJO HACE UNA LLAMADA DE ESPERA CUANDO SOLO 5 CLIENTES ESTÁN LISTOS</text>
+<text x="30" y="82" class="t t-b" text-anchor="start">100 conexiones abiertas</text>
+<rect x="200" y="94" width="5.6" height="22" rx="3" class="c-apl"/>
+<text x="215.6" y="110" class="t t-s" text-anchor="start">select: revisa 100</text>
+<rect x="200" y="122" width="2" height="22" rx="3" class="c-enl"/>
+<text x="210" y="138" class="t t-s" text-anchor="start">epoll: devuelve 5</text>
+<text x="30" y="182" class="t t-b" text-anchor="start">1.000 conexiones abiertas</text>
+<rect x="200" y="194" width="56" height="22" rx="3" class="c-apl"/>
+<text x="266" y="210" class="t t-s" text-anchor="start">select: revisa 1.000</text>
+<rect x="200" y="222" width="2" height="22" rx="3" class="c-enl"/>
+<text x="210" y="238" class="t t-s" text-anchor="start">epoll: devuelve 5</text>
+<text x="30" y="282" class="t t-b" text-anchor="start">10.000 conexiones abiertas</text>
+<rect x="200" y="294" width="560" height="22" rx="3" class="c-apl"/>
+<text x="750" y="310" class="t t-s" text-anchor="end">select: revisa 10.000</text>
+<rect x="200" y="322" width="2" height="22" rx="3" class="c-enl"/>
+<text x="210" y="338" class="t t-s" text-anchor="start">epoll: devuelve 5</text>
+<text x="450" y="362" class="t t-s t-m" text-anchor="middle">select recorre toda la lista en cada llamada; epoll guarda la lista en el núcleo y entrega solo los listos.</text>
+</svg></div><figcaption><b>El costo de preguntar «¿quién está listo?».</b> Con 5 clientes listos entre 100, 1.000 o 10.000 conexiones, <code>select</code> revisa todas en cada llamada y <code>epoll</code> devuelve solo los 5. La diferencia crece con el número de conexiones inactivas, que es justo el caso de un chat.</figcaption></figure><div class="prose"><p>En 1999, Dan Kegel publicó una página que dio nombre al problema: <b>C10K</b> (<i>the C10K problem</i>), cómo atender <b>diez mil conexiones simultáneas</b> con un solo servidor. En ese momento era un reto serio: el modelo de un hilo por cliente y las llamadas <code>select</code> no daban para tanto. La solución fue, precisamente, <code>epoll</code>, <code>kqueue</code> e IOCP, más un cambio de diseño: programar con eventos en lugar de con hilos que esperan. Hoy el reto se subió a un millón de conexiones, pero la lección es la misma.</p></div><div class="lab" id="01-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Conecta muchos clientes al chat y compara un servidor con un hilo por cliente, uno con <code>select</code> y uno con <code>epoll</code></h3></div><p class="hint">Mueve el número de clientes de 10 a 10.000 y el porcentaje de los que tienen algo que leer en cada ronda. Mira cuántos hilos y cuánta pila reserva cada diseño, y cuántos descriptores revisa el núcleo en cada espera. Con 1.000 conexiones y 30 % de listos, mira cuánto trabajo extra hace <code>select</code>; con 10.000, mira el límite que ya no le permite funcionar.</p><style>
+[id="01-lab-2"] .r1b-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:8px}
+[id="01-lab-2"] .r1b-svg text{fill:var(--ink);font:500 11px var(--f-mono)}
+[id="01-lab-2"] .r1b-svg .m{fill:var(--muted)}
+[id="01-lab-2"] .r1b-svg .rep{fill:var(--paper);stroke:var(--line);stroke-width:1.2}
+[id="01-lab-2"] .r1b-svg .lis{fill:var(--c-apl);stroke:var(--c-apl)}
+[id="01-lab-2"] .r1b-svg .dor{fill:var(--c-red-s);stroke:var(--c-red)}
+[id="01-lab-2"] .r1b-svg .rev{fill:none;stroke:var(--c-fis);stroke-width:1.4}
+[id="01-lab-2"] .r1b-tab{width:100%;border-collapse:collapse;font:500 .82rem var(--f-mono)}
+[id="01-lab-2"] .r1b-tab th,[id="01-lab-2"] .r1b-tab td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}
+[id="01-lab-2"] .r1b-tab th:first-child,[id="01-lab-2"] .r1b-tab td:first-child{text-align:left}
+[id="01-lab-2"] .r1b-tab .no{color:var(--warm);font-weight:600}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="r1b-n">Clientes conectados</label><output id="r1b-n-o"></output><input type="range" id="r1b-n" min="0" max="40" step="1" value="10"></div>
+  <div class="ctl"><label for="r1b-p">Clientes con algo que leer en cada ronda</label><output id="r1b-p-o"></output><input type="range" id="r1b-p" min="1" max="100" step="1" value="30"></div>
+</div>
+<div class="btns">
+  <button type="button" class="primary" id="r1b-ronda">Otra ronda (cambia la semilla)</button>
+  <button type="button" data-n="10">10 clientes</button>
+  <button type="button" data-n="1000">1.000</button>
+  <button type="button" data-n="10000">10.000 (C10K)</button>
+</div>
+<svg class="r1b-svg" id="r1b-svg" viewBox="0 0 760 150" role="img" aria-label="Los clientes conectados como puntos: los que tienen algo que leer en esta ronda aparecen llenos"></svg>
+<table class="r1b-tab" id="r1b-tab"></table>
+<div class="readout texto" id="r1b-out" aria-live="polite"></div>
+<p class="hint">Modelo: un hilo por cliente reserva 8 MiB de pila virtual cada uno (el valor por omisión de Linux; solo se ocupa lo que se toca). Con select, el núcleo revisa los N descriptores en cada llamada y, en Linux, Python no admite descriptores de número 1.024 o mayor. Con epoll, el costo de cada espera es proporcional a los listos. Con 10 clientes y 30 % de listos hay 3 listos por ronda. Los puntos se dibujan hasta un máximo de 200; el resto de la cuenta se calcula igual.</p></div></section>
+<section><h2>Lo que el <i>socket</i> esconde: todo lo que sigue en el curso</h2><div class="prose"><p>El chat funciona. Pero al correrlo en tu propio equipo, todo lo difícil queda escondido porque todo es instantáneo y no se pierde nada. Cuando el servidor viva en <code>chat.redes.example</code> y el extremo A hable desde su casa a través del operador, cada línea que escribas tendrá que atravesar la red de la casa, la del operador, un punto de intercambio y la red de la nube. En ese viaje cada mensaje pasa por casi todos los temas de este curso.</p><div class="tbl"><table><thead><tr><th>Lo que el programa no ve</th><th>Dónde se explica</th></tr></thead><tbody><tr><td>Cuánto tarda un mensaje y por qué, y cómo se miden las redes</td><td>Capítulo 2</td></tr><tr><td>Cómo viaja una trama entre dos equipos de la misma red local</td><td>Capítulo 3</td></tr><tr><td>Cómo se numeran los equipos y cómo cada router decide el siguiente salto</td><td>Capítulos 4, 5 y 6</td></tr><tr><td>Cómo se reenvía lo que se perdió, y a qué ritmo se puede enviar</td><td>Capítulos 7, 8 y 9</td></tr><tr><td>Cómo se cifra, se conecta y se multiplexa todo sobre UDP</td><td>Capítulo 10</td></tr><tr><td>Cómo se convierte <code>chat.redes.example</code> en una dirección</td><td>Capítulo 11</td></tr><tr><td>Cómo se atraviesan las direcciones privadas y se habla de par a par</td><td>Capítulo 12</td></tr><tr><td>Cómo reenvía un router y cómo se programa una red</td><td>Capítulo 13</td></tr><tr><td>Cómo se ve todo esto desde afuera, midiendo</td><td>Capítulo 14</td></tr></tbody></table></div><p>El programa de este capítulo es optimista a propósito: asume que <code>send</code> siempre entrega, que <code>recv</code> siempre recibe una línea completa y que el servidor vive en el mismo equipo. Cada versión siguiente del chat agrega lo que quita una de esas suposiciones: la versión 2 reconstruye a mano la confiabilidad sobre UDP, la 3 regresa a TCP y marca los mensajes con su longitud, la 4 usa QUIC y la 5 elimina al servidor con WebRTC (<i>Web Real-Time Communication</i>, comunicación web en tiempo real).</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar (FTTH, <i>fiber to the home</i>) de la región tenía un servicio interno que abría un hilo por cada conexión de las herramientas de soporte. Con las pruebas, de unas decenas de usuarios, todo iba bien. Al ponerlo en producción, con muchas sesiones abiertas casi todo el día pero con muy poco tráfico en cada una, el servicio se quedaba sin memoria y a veces sin descriptores, aunque el procesador estaba casi ocioso. No hacía falta un servidor más grande: bastó con cambiar el modelo de espera por uno basado en eventos, como <code>epoll</code>, y limitar el número de conexiones por usuario. Cuando las conexiones son muchas y casi todas están calladas, el problema no es el cálculo: es el costo de esperar.</p></div><div class="ml"><b>En la práctica</b><p><b>Un servidor que se queda sin «archivos abiertos» está lleno de <i>sockets</i>.</b> Cada conexión consume un descriptor, y los sistemas limitan cuántos puede tener cada proceso (en Linux, <code>ulimit -n</code> suele dar 1.024 por omisión). El error típico es <code>Too many open files</code>, y casi siempre significa que el programa no cierra los <i>sockets</i> de los clientes que se fueron. En un servicio real, vigila el número de descriptores abiertos como vigilas la memoria.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Una conexión es una pareja de extremos (dirección y puerto de cada lado); todo lo demás de la red trabaja para que esos dos extremos se hablen. El programa solo ve un descriptor y cuatro verbos, y con ellos escribe un chat; pero <code>SOCK_STREAM</code> entrega bytes, no mensajes, y atender a muchos clientes obliga a elegir entre un hilo cada uno o un solo hilo con eventos.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué <code>accept</code> devuelve un <i>socket</i> nuevo en lugar de usar el que escucha?</summary><p>Porque el <i>socket</i> de escucha tiene que seguir en su puerto esperando clientes. Cada conexión aceptada necesita su propio descriptor, y la identifica su cuádrupla.</p></details><details><summary>¿Cuántas conexiones distintas puede haber hacia el puerto 5050 de un servidor, si todos los clientes vienen de la misma dirección IP?</summary><p>Hasta unas 64.000, una por cada puerto de origen distinto. La cuádrupla cambia con el puerto de origen y las conexiones pueden coexistir aunque comparten los otros tres valores.</p></details><details><summary>El cliente hace <code>send</code> de 5 bytes y después de otros 9. ¿Cuántos bytes devuelve el primer <code>recv</code> del servidor?</summary><p>No se puede saber: con TCP, puede devolver 14, 5, 9 o cualquier trozo. TCP entrega un flujo de bytes y no conserva las fronteras de los <code>send</code>.</p></details><details><summary>¿Para qué sirve el <code>\n</code> al final de cada mensaje del chat?</summary><p>Es la frontera del mensaje. Como el flujo no tiene fronteras, el protocolo del chat las pone: el servidor acumula bytes hasta encontrar un <code>\n</code> y solo entonces lo trata como un mensaje completo.</p></details><details><summary>¿Por qué <code>epoll</code> se comporta mejor que <code>select</code> con diez mil clientes inactivos?</summary><p>Porque <code>select</code> recibe y recorre la lista completa en cada llamada, mientras <code>epoll</code> guarda la lista en el núcleo y devuelve solo los descriptores listos. El costo de <code>select</code> crece con el número de conexiones y el de <code>epoll</code> con el número de eventos.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué hace la opción <code>SO_REUSEADDR</code> del servidor y qué error aparece al reiniciarlo sin ella?<small>Pista: busca «SO_REUSEADDR TIME_WAIT address already in use».</small></li><li>¿Qué es el parámetro de <code>listen</code> llamado <i>backlog</i> y qué pasa cuando se llena?<small>Pista: busca «listen backlog SYN queue accept queue».</small></li><li>¿Qué pasa si un programa escribe en una conexión que el otro extremo ya cerró?<small>Pista: busca «SIGPIPE broken pipe socket send».</small></li><li>¿Qué diferencia hay entre <code>epoll</code> disparado por nivel y por flanco?<small>Pista: busca «epoll level-triggered edge-triggered».</small></li><li>¿Qué es un <i>socket</i> de dominio Unix (<code>AF_UNIX</code>) y en qué se parece y en qué se diferencia de uno TCP?<small>Pista: busca «AF_UNIX socket unix(7)».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://docs.python.org/3/howto/sockets.html" target="_blank" rel="noopener">Socket Programming HOWTO <small>una introducción a los <i>sockets</i> con Python, en inglés</small></a><a class="vid" href="https://docs.python.org/3/library/socket.html" target="_blank" rel="noopener">Documentación del módulo <code>socket</code> de Python <small>todas las llamadas de este capítulo, en inglés</small></a><a class="vid" href="https://docs.python.org/3/library/selectors.html" target="_blank" rel="noopener">Documentación del módulo <code>selectors</code> de Python <small><code>select</code>, <code>epoll</code> y <code>kqueue</code> con una sola interfaz</small></a><a class="vid" href="http://www.kegel.com/c10k.html" target="_blank" rel="noopener">The C10K problem <small>la página de Dan Kegel de 1999 que dio nombre al problema</small></a><a class="vid" href="https://book.systemsapproach.org/" target="_blank" rel="noopener">Computer Networks: A Systems Approach <small>el libro de Peterson y Davie, abierto, con un capítulo sobre la interfaz de <i>sockets</i></small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="01-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const enc=new TextEncoder(),dec=new TextDecoder();
+const DIR={a:'198.51.100.130:40213',b:'192.0.2.201:61844'};
+let est;
+function reiniciar(){
+  est={a:{vivo:true,buf:[]},b:{vivo:true,buf:[]},n:0};
+  ['a','s','b'].forEach(k=>$('#r1a-l'+k).innerHTML='');
+  esc('s','<span class="c">socket, bind(("",5050)), listen()</span>\naccept() → fd 4 para A ('+DIR.a+')\naccept() → fd 5 para B ('+DIR.b+')\n');
+  esc('a','<span class="c">connect(("203.0.113.10", 5050))</span>\n');
+  esc('b','<span class="c">connect(("203.0.113.10", 5050))</span>\n');
+  leer('Conectados. Escribe un mensaje y envíalo desde A o desde B.');
+}
+function esc(k,h){const l=$('#r1a-l'+k);l.insertAdjacentHTML('beforeend',h);l.scrollTop=l.scrollHeight;}
+function hex(u){return Array.from(u).map(b=>b.toString(16).padStart(2,'0')).join(' ');}
+function vis(u){return JSON.stringify(dec.decode(Uint8Array.from(u)));}
+function leer(m){$('#r1a-out').innerHTML='<span>'+m+'</span>';}
+function aBytes(arr){return Uint8Array.from(arr);}
+function enviar(quien){
+  const c=est[quien];
+  if(!c.vivo){leer('El cliente '+quien.toUpperCase()+' ya cerró su conexión: reinicia para abrir otra.');return;}
+  let txt=$('#r1a-txt').value;if($('#r1a-nl').checked)txt+='\n';
+  const bytes=enc.encode(txt);
+  if(!bytes.length){leer('Escribe algo.');return;}
+  const trozos=$('#r1a-par').checked&&bytes.length>1?[bytes.slice(0,Math.ceil(bytes.length/2)),bytes.slice(Math.ceil(bytes.length/2))]:[bytes];
+  let lineas=0,listas=[];
+  trozos.forEach(t=>{
+    esc(quien,'<span class="c">send(fd, '+vis(t)+')</span>\n<span class="h">'+t.length+' B: '+hex(t)+'</span>\n');
+    esc('s','<span class="c">recv(fd '+(quien==='a'?4:5)+')</span> → '+t.length+' B\n<span class="h">'+hex(t)+'</span>\n');
+    c.buf.push(...t);
+    let i;
+    while((i=c.buf.indexOf(10))>=0){
+      const linea=c.buf.splice(0,i+1);
+      const txtl=dec.decode(aBytes(linea.slice(0,-1)));
+      const sal='['+DIR[quien]+'] '+txtl+'\n';
+      lineas++;listas.push(sal.length);
+      esc('s','<span class="e">línea completa → sendall a todos: '+JSON.stringify(sal)+'</span>\n');
+      ['a','b'].forEach(k=>{if(est[k].vivo)esc(k,'<span class="e">'+sal.replace(/\n$/,'')+'</span>\n');});
+    }
+    if(c.buf.length)esc('s','<span class="h">guarda '+c.buf.length+' B: aún no hay «\\n»</span>\n');
+  });
+  const tot=bytes.length,car=Array.from(txt).length;
+  let m='Enviaste <b>'+tot+' bytes</b> ('+car+' caracteres'+(tot>car?'; los caracteres no ASCII ocupan 2 o más bytes en UTF-8':'')+') en '+trozos.length+' llamada'+(trozos.length>1?'s':'')+' a <code>send</code>. ';
+  if(lineas)m+='El servidor armó '+lineas+' línea y la reenvió a todos.';
+  else m+='El servidor <b>no reenvió nada</b>: guarda '+c.buf.length+' bytes y espera el «\\n». TCP entrega bytes, no mensajes.';
+  if(trozos.length>1&&(bytes[trozos[0].length]&0xC0)===0x80)m+=' <b>El corte cayó en medio de la «ñ»</b> (sus 2 bytes quedaron en <code>send</code> distintos): por eso la primera parte se ve con «�». El servidor junta los bytes y la reconstruye entera.';
+  if(trozos.length>1&&lineas)m+=' Aunque partiste el envío en dos, el servidor juntó las partes: el flujo no conserva las fronteras de <code>send</code>.';
+  leer(m);
+}
+function cerrar(){
+  if(!est.a.vivo)return;
+  est.a.vivo=false;
+  esc('a','<span class="c">close(fd)</span>\n');
+  esc('s','<span class="c">recv(fd 4)</span> → <b>0 B</b>: A cerró\n<span class="h">se quita a A de la lista y se cierra su socket</span>\n');
+  leer('<b>recv devolvió cero bytes</b>: así se entera el servidor de que A cerró. Un extremo que cierra no es un error, es la señal de fin.');
+}
+$('#r1a-ea').addEventListener('click',()=>enviar('a'));
+$('#r1a-eb').addEventListener('click',()=>enviar('b'));
+$('#r1a-ca').addEventListener('click',cerrar);
+$('#r1a-rei').addEventListener('click',reiniciar);
+reiniciar();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="01-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const NS='http://www.w3.org/2000/svg';
+let semilla=7;
+function nf(x,d){const s=Number(x).toFixed(d||0).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');}
+function nDe(v){return v===0?0:Math.round(Math.pow(10,v/10));}
+function vDe(n){return n===0?0:Math.round(10*Math.log10(n));}
+function azar(){semilla=(semilla*1664525+1013904223)>>>0;return semilla/4294967296;}
+function mib(n){const m=n*8;return m>=1024?nf(m/1024,1)+' GiB':nf(m,0)+' MiB';}
+function dibujar(n,k){
+  const svg=$('#r1b-svg'),mostrar=Math.min(n,200);
+  const cols=Math.min(mostrar,40)||1,filas=Math.max(1,Math.ceil(mostrar/40));
+  const alto=Math.max(80,36+filas*26);
+  svg.setAttribute('viewBox','0 0 760 '+alto);
+  const idx=[];for(let i=0;i<mostrar;i++)idx.push(i);
+  const kk=Math.min(mostrar,Math.max(n?1:0,Math.round(k*mostrar/Math.max(n,1))));
+  const lis=new Set();let guard=0;while(lis.size<kk&&guard++<10000)lis.add(Math.floor(azar()*mostrar));
+  let h='<text class="m" x="10" y="18">'+(n>mostrar?'primeros '+mostrar+' de '+nf(n)+' clientes':nf(n)+' clientes')+' (lleno = tiene algo que leer)</text>';
+  idx.forEach(i=>{const x=22+(i%40)*18,y=40+Math.floor(i/40)*26;h+='<circle class="'+(lis.has(i)?'lis':'dor')+'" cx="'+x+'" cy="'+y+'" r="6"/>';});
+  svg.innerHTML=h;
+}
+function dibujarTabla(n,k){
+  const SEL_MAX=1024;
+  const sel=n>SEL_MAX?'<td class="no">no puede (límite '+nf(SEL_MAX)+')</td>':'<td>'+nf(n)+'</td>';
+  $('#r1b-tab').innerHTML='<tr><th></th><th>hilo por cliente</th><th>select</th><th>epoll</th></tr>'
+   +'<tr><td>hilos en el servidor</td><td>'+nf(n+1)+'</td><td>1</td><td>1</td></tr>'
+   +'<tr><td>pila virtual reservada</td><td>'+mib(n+1)+'</td><td>8 MiB</td><td>8 MiB</td></tr>'
+   +'<tr><td>descriptores que revisa el núcleo por espera</td><td>0 (cada hilo espera el suyo)</td>'+sel+'<td>'+nf(k)+' (solo los listos)</td></tr>'
+   +'<tr><td>cerrojo para la tabla de clientes</td><td>sí</td><td>no</td><td>no</td></tr>';
+}
+function calcular(){
+  const n=nDe(+$('#r1b-n').value),p=+$('#r1b-p').value;
+  const k=n?Math.max(1,Math.round(n*p/100)):0;
+  $('#r1b-n-o').textContent=nf(n);$('#r1b-p-o').textContent=p+' %';
+  dibujar(n,k);dibujarTabla(n,k);
+  let m='Con <b>'+nf(n)+' clientes</b> y '+nf(k)+' listos en esta ronda: un hilo por cliente necesita '+nf(n+1)+' hilos (<b>'+mib(n+1)+'</b> de pila virtual); ';
+  if(n>1024)m+='<b>select</b> ya no puede con tantos descriptores en Linux; ';
+  else m+='<b>select</b> revisa '+nf(n)+' descriptores para encontrar '+nf(k)+'; ';
+  m+='<b>epoll</b> entrega directamente los '+nf(k)+'. ';
+  if(n>=1000)m+='Esta es la razón del problema C10K: con miles de conexiones, el costo por conexión inactiva decide el diseño.';
+  else if(n<=10)m+='Con tan pocos clientes todo funciona igual de bien: elige por claridad, no por velocidad.';
+  $('#r1b-out').innerHTML='<span>'+m+'</span>';
+  raiz.querySelectorAll('[data-n]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.n===n)));
+}
+$('#r1b-n').addEventListener('input',()=>{semilla=7;calcular();});
+$('#r1b-p').addEventListener('input',()=>{semilla=7;calcular();});
+$('#r1b-ronda').addEventListener('click',calcular);
+raiz.querySelectorAll('[data-n]').forEach(b=>b.addEventListener('click',()=>{$('#r1b-n').value=vDe(+b.dataset.n);semilla=7;calcular();}));
+calcular();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Enlace y Ethernet · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="enlace-y-ethernet">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 03 DE 14</span><h1>La capa de enlace: tramas, acceso al medio y switches</h1><p class="lede">Antes de que un mensaje cruce Internet tiene que cruzar la sala: del portátil al router de la casa, por un cable o por el aire, compartido con otros equipos. La capa de enlace resuelve ese primer salto: cómo delimitar y comprobar una trama, cómo turnarse un medio compartido, cómo encontrar la dirección del vecino y cómo un switch aprende, solo, a dónde enviar cada trama sin formar un bucle.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Entramado y detección de errores: paridad, suma de verificación y CRC (la matemática de los códigos está en Teoría de la información)</h2><div class="prose"><p>La capa de enlace lleva paquetes de <b>un nodo a su vecino directo</b>: del portátil al switch (<i>switch</i>, conmutador), del switch al router (<i>router</i>, enrutador), de un router al siguiente. Cada salto puede usar una tecnología distinta (Ethernet, Wi-Fi, fibra), y por eso esta capa ofrece unos pocos servicios básicos:</p><ul><li><b>Entramado</b> (<i>framing</i>): marcar dónde empieza y dónde termina cada unidad de datos, la <b>trama</b> (<i>frame</i>), en un cable que solo transporta bits.</li><li><b>Acceso al medio</b> (<i>medium access control</i>, MAC): decidir quién habla cuando varios equipos comparten el medio.</li><li><b>Direccionamiento</b>: identificar a los vecinos del mismo enlace, con una dirección propia de esta capa.</li><li><b>Detección de errores</b> (<i>error detection</i>): descubrir si algún bit cambió en el camino.</li></ul><p>La <b>trama Ethernet</b> (la versión llamada Ethernet II) tiene estos campos:</p><div class="tbl"><table><thead><tr><th>Campo</th><th>Bytes</th><th>Qué lleva</th></tr></thead><tbody><tr><td>Preámbulo y delimitador</td><td>8</td><td>7 bytes <code>10101010</code> y uno <code>10101011</code>; sincronizan el reloj del receptor y marcan el inicio (no cuentan en el tamaño de la trama)</td></tr><tr><td>Dirección MAC de destino</td><td>6</td><td>a quién va</td></tr><tr><td>Dirección MAC de origen</td><td>6</td><td>quién la envía</td></tr><tr><td>Tipo (<i>EtherType</i>)</td><td>2</td><td>qué lleva dentro: <code>0x0800</code> IPv4 (<i>Internet Protocol version 4</i>), <code>0x86DD</code> IPv6 (<i>version 6</i>), <code>0x0806</code> ARP (<i>Address Resolution Protocol</i>)</td></tr><tr><td>Datos</td><td>46 a 1.500</td><td>el paquete de la capa de red (el máximo, 1.500 bytes, es la <b>MTU</b>, <i>maximum transmission unit</i>)</td></tr><tr><td>Secuencia de comprobación (FCS, <i>frame check sequence</i>)</td><td>4</td><td>un CRC (<i>cyclic redundancy check</i>) de 32 bits</td></tr></tbody></table></div><p>La trama completa mide entre 64 y 1.518 bytes. Con 5 bytes de texto del chat (capítulo 2), los datos llegaban a 45 bytes con las cabeceras de TCP (<i>Transmission Control Protocol</i>) e IP (<i>Internet Protocol</i>), y el emisor agregaba 1 byte de relleno para llegar al mínimo de 46.</p><p><b>Detectar</b> que una trama llegó dañada es barato; <b>corregirla</b> exigiría enviar información de sobra. Hay tres técnicas, de la más simple a la más potente:</p><ol class="steps"><li><span><b>Paridad</b> (<i>parity</i>): se agrega un bit para que el número de unos sea par (o impar). Detecta cualquier número <b>impar</b> de bits cambiados, pero si cambian dos, no ve nada.</span></li><li><span><b>Suma de verificación</b> (<i>checksum</i>): se suman los datos como números de 16 bits y se envía el complemento de la suma. La usan IP, TCP y UDP (<i>User Datagram Protocol</i>). Es fácil de calcular en software, pero dos errores que se compensan pasan desapercibidos.</span></li><li><span><b>CRC</b> (<i>cyclic redundancy check</i>, comprobación de redundancia cíclica): se tratan los datos como un polinomio y se calcula el resto de dividirlo entre un polinomio <b>generador</b> fijo. Es la que usan Ethernet, Wi-Fi y muchos otros enlaces.</span></li></ol></div><div class="analogia"><b>Imagínalo así</b><p>La paridad es como contar las páginas de una carta: si alguien perdió una, lo notas; si perdió una y le sobró otra, no. La suma de verificación se parece más a sumar los números de una factura: un error se ve, pero dos errores que se compensan, no. El CRC es una huella digital del contenido que cambia cuando cambia casi cualquier detalle.</p></div><div class="prose"><p>El CRC es una división, pero con una aritmética especial: en lugar de restar con préstamos, se resta sin acarreo, que es la operación <b>XOR</b> (<i>exclusive or</i>, o exclusivo). El emisor agrega al final de los datos tantos ceros como grado tiene el generador, divide, y el <b>resto</b> es el CRC que se envía. El receptor divide la trama completa (datos más CRC): si no hubo errores, el resto es cero.</p></div><figure class="fig fig-comparacion" id="03-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="División binaria de un CRC. Datos 1101011011, generador 10011 (x a la cuarta más x más 1). Se agregan cuatro ceros y se divide con restas sin acarreo, que son XOR. El resto es 1110. Se transmite 11010110111110. El receptor divide la trama completa y debe obtener resto cero. Comparación: la paridad detecta un número impar de bits cambiados; la suma de verificación de 16 bits detecta casi todo pero no los cambios que se compensan; el CRC-32 de Ethernet detecta todas las ráfagas de hasta 32 bits y todos los errores de hasta 3 bits." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r03a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r03a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r03a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r03a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r03a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r03a-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">CRC: DIVIDIR LOS DATOS, COMO UN POLINOMIO, ENTRE UN GENERADOR Y TRANSMITIR EL RESTO</text>
+<text x="30" y="52" class="t t-s t-mono" text-anchor="start">datos 1101011011 · generador G = 10011 · se agregan 4 ceros: 11010110110000</text>
+<text x="60" y="92" class="t t-mono t-b" text-anchor="middle">1</text>
+<text x="71" y="92" class="t t-mono t-b" text-anchor="middle">1</text>
+<text x="82" y="92" class="t t-mono t-b" text-anchor="middle">0</text>
+<text x="93" y="92" class="t t-mono t-b" text-anchor="middle">1</text>
+<text x="104" y="92" class="t t-mono t-b" text-anchor="middle">0</text>
+<text x="115" y="92" class="t t-mono t-b" text-anchor="middle">1</text>
+<text x="126" y="92" class="t t-mono t-b" text-anchor="middle">1</text>
+<text x="137" y="92" class="t t-mono t-b" text-anchor="middle">0</text>
+<text x="148" y="92" class="t t-mono t-b" text-anchor="middle">1</text>
+<text x="159" y="92" class="t t-mono t-b" text-anchor="middle">1</text>
+<text x="170" y="92" class="t t-mono t-b" text-anchor="middle">0</text>
+<text x="181" y="92" class="t t-mono t-b" text-anchor="middle">0</text>
+<text x="192" y="92" class="t t-mono t-b" text-anchor="middle">0</text>
+<text x="203" y="92" class="t t-mono t-b" text-anchor="middle">0</text>
+<text x="60" y="114" class="t t-mono k-apl" text-anchor="middle">1</text>
+<text x="71" y="114" class="t t-mono k-apl" text-anchor="middle">0</text>
+<text x="82" y="114" class="t t-mono k-apl" text-anchor="middle">0</text>
+<text x="93" y="114" class="t t-mono k-apl" text-anchor="middle">1</text>
+<text x="104" y="114" class="t t-mono k-apl" text-anchor="middle">1</text>
+<line x1="54" y1="119" x2="110" y2="119" class="ln" style="stroke-width:1"/>
+<text x="60" y="136" class="t t-mono" text-anchor="middle">0</text>
+<text x="71" y="136" class="t t-mono" text-anchor="middle">1</text>
+<text x="82" y="136" class="t t-mono" text-anchor="middle">0</text>
+<text x="93" y="136" class="t t-mono" text-anchor="middle">0</text>
+<text x="104" y="136" class="t t-mono" text-anchor="middle">1</text>
+<text x="115" y="136" class="t t-mono" text-anchor="middle">1</text>
+<text x="126" y="136" class="t t-mono" text-anchor="middle">1</text>
+<text x="137" y="136" class="t t-mono" text-anchor="middle">0</text>
+<text x="148" y="136" class="t t-mono" text-anchor="middle">1</text>
+<text x="159" y="136" class="t t-mono" text-anchor="middle">1</text>
+<text x="170" y="136" class="t t-mono" text-anchor="middle">0</text>
+<text x="181" y="136" class="t t-mono" text-anchor="middle">0</text>
+<text x="192" y="136" class="t t-mono" text-anchor="middle">0</text>
+<text x="203" y="136" class="t t-mono" text-anchor="middle">0</text>
+<text x="71" y="158" class="t t-mono k-apl" text-anchor="middle">1</text>
+<text x="82" y="158" class="t t-mono k-apl" text-anchor="middle">0</text>
+<text x="93" y="158" class="t t-mono k-apl" text-anchor="middle">0</text>
+<text x="104" y="158" class="t t-mono k-apl" text-anchor="middle">1</text>
+<text x="115" y="158" class="t t-mono k-apl" text-anchor="middle">1</text>
+<line x1="65" y1="163" x2="121" y2="163" class="ln" style="stroke-width:1"/>
+<text x="60" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="71" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="82" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="93" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="104" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="115" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="126" y="180" class="t t-mono" text-anchor="middle">1</text>
+<text x="137" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="148" y="180" class="t t-mono" text-anchor="middle">1</text>
+<text x="159" y="180" class="t t-mono" text-anchor="middle">1</text>
+<text x="170" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="181" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="192" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="203" y="180" class="t t-mono" text-anchor="middle">0</text>
+<text x="126" y="202" class="t t-mono k-apl" text-anchor="middle">1</text>
+<text x="137" y="202" class="t t-mono k-apl" text-anchor="middle">0</text>
+<text x="148" y="202" class="t t-mono k-apl" text-anchor="middle">0</text>
+<text x="159" y="202" class="t t-mono k-apl" text-anchor="middle">1</text>
+<text x="170" y="202" class="t t-mono k-apl" text-anchor="middle">1</text>
+<line x1="120" y1="207" x2="176" y2="207" class="ln" style="stroke-width:1"/>
+<text x="60" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="71" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="82" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="93" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="104" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="115" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="126" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="137" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="148" y="224" class="t t-mono" text-anchor="middle">1</text>
+<text x="159" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="170" y="224" class="t t-mono" text-anchor="middle">1</text>
+<text x="181" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="192" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="203" y="224" class="t t-mono" text-anchor="middle">0</text>
+<text x="148" y="246" class="t t-mono k-apl" text-anchor="middle">1</text>
+<text x="159" y="246" class="t t-mono k-apl" text-anchor="middle">0</text>
+<text x="170" y="246" class="t t-mono k-apl" text-anchor="middle">0</text>
+<text x="181" y="246" class="t t-mono k-apl" text-anchor="middle">1</text>
+<text x="192" y="246" class="t t-mono k-apl" text-anchor="middle">1</text>
+<line x1="142" y1="251" x2="198" y2="251" class="ln" style="stroke-width:1"/>
+<text x="60" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="71" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="82" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="93" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="104" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="115" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="126" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="137" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="148" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="159" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="170" y="268" class="t t-mono" text-anchor="middle">1</text>
+<text x="181" y="268" class="t t-mono" text-anchor="middle">1</text>
+<text x="192" y="268" class="t t-mono" text-anchor="middle">1</text>
+<text x="203" y="268" class="t t-mono" text-anchor="middle">0</text>
+<text x="40" y="298" class="t t-b t-mono k-enl" text-anchor="start">resto = 1110</text>
+<text x="40" y="318" class="t t-s t-mono" text-anchor="start">se envía 1101011011 1110</text>
+<text x="40" y="336" class="t t-s" text-anchor="start">el receptor divide la trama completa: resto 0000 = sin error</text>
+<text x="500" y="52" class="t t-b" text-anchor="start">Tres formas de detectar errores</text>
+<rect x="500" y="70" width="370" height="30" rx="6" class="c-fis"/>
+<text x="685" y="89" class="t t-b" text-anchor="middle">Paridad (1 bit)</text>
+<text x="505" y="120" class="t t-s" text-anchor="start">detecta cualquier número impar de bits</text>
+<text x="505" y="138" class="t t-s" text-anchor="start">cambiados; con 2 bits cambiados no ve nada</text>
+<rect x="500" y="180" width="370" height="30" rx="6" class="c-tra"/>
+<text x="685" y="199" class="t t-b" text-anchor="middle">Suma de verificación (16 bits)</text>
+<text x="505" y="230" class="t t-s" text-anchor="start">la usan IP, TCP y UDP; barata, pero dos errores</text>
+<text x="505" y="248" class="t t-s" text-anchor="start">que se compensan pasan</text>
+<rect x="500" y="290" width="370" height="30" rx="6" class="c-enl"/>
+<text x="685" y="309" class="t t-b" text-anchor="middle">CRC-32 (Ethernet)</text>
+<text x="505" y="340" class="t t-s" text-anchor="start">todas las ráfagas de hasta 32 bits y todos los</text>
+<text x="505" y="358" class="t t-s" text-anchor="start">errores de hasta 3 bits</text>
+</svg></div><figcaption><b>Un CRC de 4 bits, paso a paso.</b> Los datos son <code>1101011011</code> y el generador <code>10011</code> (el polinomio x⁴ + x + 1). Se agregan cuatro ceros y se resta el generador con XOR, cada vez que aparece un 1 al principio. El resto es <code>1110</code>, y lo que viaja es <code>11010110111110</code>. A la derecha, las tres técnicas de detección y lo que cubre cada una.</figcaption></figure><div class="prose"><p>El mismo cálculo, en Python, para que puedas jugar con él (<code>crc_toy.py</code>):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Un CRC de juguete: división binaria por el generador, como en la figura."""</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def dividir(bits: str, generador: str) -&gt; str:</span>
+<span class="ln">    """Resto de dividir `bits` entre `generador` (restas sin acarreo, es decir, XOR)."""</span>
+<span class="ln">    r = len(generador) - 1</span>
+<span class="ln">    b = [int(x) for x in bits]</span>
+<span class="ln">    g = [int(x) for x in generador]</span>
+<span class="ln">    for i in range(len(b) - r):</span>
+<span class="ln">        if b[i]:                                   # donde hay un 1, se resta el generador</span>
+<span class="ln">            for j, gj in enumerate(g):</span>
+<span class="ln">                b[i + j] ^= gj</span>
+<span class="ln">    return "".join(map(str, b[-r:]))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">datos, gen = "1101011011", "10011"</span>
+<span class="ln">resto = dividir(datos + "0000", gen)               # el emisor agrega r ceros y divide</span>
+<span class="ln">trama = datos + resto</span>
+<span class="ln">print("resto:", resto)                             # 1110</span>
+<span class="ln">print("se envía:", trama)</span>
+<span class="ln">print("el receptor divide la trama:", dividir(trama, gen), "(0000 = sin error)")</span>
+<span class="ln">for k in range(len(trama)):                        # cambia cada bit, de a uno</span>
+<span class="ln">    mala = trama[:k] + ("1" if trama[k] == "0" else "0") + trama[k + 1:]</span>
+<span class="ln">    assert dividir(mala, gen) != "0000"            # un solo bit dañado siempre se detecta</span>
+<span class="ln">print("los", len(trama), "errores de un bit se detectan")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 25 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Ethernet usa un CRC de <b>32 bits</b> con el generador estándar <code>0x04C11DB7</code>. Con él detecta todas las <b>ráfagas</b> (<i>burst errors</i>, bits dañados seguidos) de hasta 32 bits y todos los errores de hasta 3 bits en una trama de tamaño Ethernet, y deja pasar uno de cada 4.300 millones de tramas con errores al azar. Si el CRC no cuadra, el receptor <b>descarta</b> la trama sin avisar: el enlace Ethernet no retransmite. De la recuperación se encargan, en los extremos, TCP o la aplicación, como indica el principio de extremo a extremo (capítulo 2). Por qué un CRC detecta lo que detecta, y los códigos que además <i>corrigen</i> errores, están en <a href="https://aaramirez.github.io/teoria-de-la-informacion/temario.html" target="_blank" rel="noopener">Teoría de la información</a>.</p></div></section>
+<section><h2>Acceso múltiple: ALOHA puro y ranurado, y su eficiencia máxima de 1/(2e) y 1/e</h2><div class="prose"><p>Cuando varios equipos comparten un mismo medio (un cable, una banda de radio), ocurre algo que en una conversación humana también pasa: si dos hablan a la vez, no se entiende ninguno. Eso es una <b>colisión</b>. Un <b>protocolo de acceso múltiple</b> (<i>multiple access protocol</i>) fija las reglas para turnarse, y lo hace <b>sin un árbitro central</b>: los equipos solo ven el medio.</p><p>El primero que se hizo fue <b>ALOHA</b>, de Norman Abramson, en la Universidad de Hawái, en 1971: conectaba por radio computadores de varias islas. La regla es la más ingenua posible:</p><ul><li><b>ALOHA puro</b> (<i>pure ALOHA</i>): cada estación transmite <b>cuando tiene una trama</b>. Si no recibe confirmación (porque hubo colisión), espera un tiempo al azar y la reenvía.</li><li><b>ALOHA ranurado</b> (<i>slotted ALOHA</i>, propuesto por Lawrence Roberts en 1972): el tiempo se divide en <b>ranuras</b> (<i>slots</i>) del tamaño de una trama, y las estaciones solo empiezan a transmitir al comienzo de una ranura.</li></ul><p>¿Cuánto rinde cada uno? Sea <span class="math">G</span> el promedio de intentos de transmisión (nuevos más reenvíos) por tiempo de trama. En el ALOHA puro, una trama sale bien si <b>nadie más empieza</b> en la ventana de dos tiempos de trama alrededor de ella: un tiempo antes (si no, la pisan al inicio) y uno durante. Con intentos de Poisson, la probabilidad de que no empiece nadie en esa ventana es <span class="math">e^{-2G}</span>. El rendimiento <span class="math">S</span> (tramas útiles por tiempo de trama) es</p><div class="math-display">S_{\text{puro}} = G\,e^{-2G}, \qquad S_{\text{ranurado}} = G\,e^{-G}</div><p>En el ranurado la ventana vulnerable es solo una ranura, por eso el exponente es <span class="math">-G</span>. Derivando, el máximo del puro es <span class="math">1/(2e) \approx 0{,}184</span> en <span class="math">G = 0{,}5</span> y el del ranurado es <span class="math">1/e \approx 0{,}368</span> en <span class="math">G = 1</span>. Es decir: <b>como mucho 18 % y 37 % del canal es útil</b>. Y pasado el máximo, intentar más <b>reduce</b> lo que se entrega, porque aumentan las colisiones.</p></div><figure class="fig fig-comparacion" id="03-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:760px" role="img" aria-label="Rendimiento S contra carga ofrecida G en ALOHA. ALOHA puro: S igual a G por e elevado a menos 2G, con máximo 1 sobre 2e, aproximadamente 0,184, en G igual a 0,5. ALOHA ranurado: S igual a G por e elevado a menos G, con máximo 1 sobre e, aproximadamente 0,368, en G igual a 1. Pasado el máximo, más carga baja el rendimiento." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r03b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r03b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r03b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r03b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r03b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r03b-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">ALOHA: CUÁNTO SE ENTREGA (S) SEGÚN CUÁNTO SE INTENTA ENVIAR (G)</text>
+<line x1="90" y1="370" x2="830" y2="370" class="ln"/>
+<line x1="90" y1="370" x2="90" y2="90" class="ln"/>
+<line x1="90" y1="370" x2="830" y2="370" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="374" class="t t-xs" text-anchor="end">0,0</text>
+<line x1="90" y1="300" x2="830" y2="300" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="304" class="t t-xs" text-anchor="end">0,1</text>
+<line x1="90" y1="230" x2="830" y2="230" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="234" class="t t-xs" text-anchor="end">0,2</text>
+<line x1="90" y1="160" x2="830" y2="160" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="164" class="t t-xs" text-anchor="end">0,3</text>
+<line x1="90" y1="90" x2="830" y2="90" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="94" class="t t-xs" text-anchor="end">0,4</text>
+<text x="90" y="386" class="t t-xs" text-anchor="middle">0</text>
+<text x="213.333" y="386" class="t t-xs" text-anchor="middle">0,5</text>
+<text x="336.667" y="386" class="t t-xs" text-anchor="middle">1</text>
+<text x="460" y="386" class="t t-xs" text-anchor="middle">1,5</text>
+<text x="583.333" y="386" class="t t-xs" text-anchor="middle">2</text>
+<text x="706.667" y="386" class="t t-xs" text-anchor="middle">2,5</text>
+<text x="830" y="386" class="t t-xs" text-anchor="middle">3</text>
+<text x="460" y="408" class="t t-s t-m" text-anchor="middle">G: tramas que se intentan enviar por tiempo de trama</text>
+<text x="82" y="76" class="t t-xs t-m" text-anchor="end">S</text>
+<polyline class="ln s-apl" style="stroke-width:2.5" points="90,370 97.4,350.223 104.8,332.749 112.2,317.378 119.6,303.923 127,292.214 134.4,282.093 141.8,273.414 149.2,266.044 156.6,259.861 164,254.75 171.4,250.607 178.8,247.338 186.2,244.855 193.6,243.077 201,241.931 208.4,241.348 215.8,241.268 223.2,241.633 230.6,242.392 238,243.498 245.4,244.909 252.8,246.583 260.2,248.488 267.6,250.588 275,252.857 282.4,255.266 289.8,257.791 297.2,260.412 304.6,263.108 312,265.862 319.4,268.657 326.8,271.48 334.2,274.318 341.6,277.16 349,279.995 356.4,282.814 363.8,285.611 371.2,288.377 378.6,291.108 386,293.797 393.4,296.441 400.8,299.035 408.2,301.576 415.6,304.062 423,306.491 430.4,308.86 437.8,311.169 445.2,313.416 452.6,315.601 460,317.724 467.4,319.783 474.8,321.78 482.2,323.715 489.6,325.588 497,327.4 504.4,329.151 511.8,330.843 519.2,332.477 526.6,334.052 534,335.572 541.4,337.037 548.8,338.447 556.2,339.806 563.6,341.113 571,342.37 578.4,343.579 585.8,344.74 593.2,345.856 600.6,346.928 608,347.957 615.4,348.944 622.8,349.891 630.2,350.799 637.6,351.669 645,352.503 652.4,353.303 659.8,354.068 667.2,354.801 674.6,355.503 682,356.174 689.4,356.816 696.8,357.431 704.2,358.019 711.6,358.58 719,359.117 726.4,359.63 733.8,360.121 741.2,360.589 748.6,361.037 756,361.464 763.4,361.871 770.8,362.261 778.2,362.632 785.6,362.987 793,363.325 800.4,363.647 807.8,363.955 815.2,364.248 822.6,364.528 830,364.795"/>
+<polyline class="ln s-enl" style="stroke-width:2.5" points="90,370 97.4,349.621 104.8,330.446 112.2,312.422 119.6,295.499 127,279.626 134.4,264.756 141.8,250.844 149.2,237.847 156.6,225.721 164,214.428 171.4,203.929 178.8,194.186 186.2,185.163 193.6,176.828 201,169.147 208.4,162.089 215.8,155.623 223.2,149.721 230.6,144.355 238,139.499 245.4,135.127 252.8,131.215 260.2,127.739 267.6,124.677 275,122.008 282.4,119.71 289.8,117.765 297.2,116.154 304.6,114.859 312,113.861 319.4,113.146 326.8,112.696 334.2,112.497 341.6,112.535 349,112.796 356.4,113.266 363.8,113.933 371.2,114.784 378.6,115.809 386,116.997 393.4,118.336 400.8,119.817 408.2,121.43 415.6,123.167 423,125.018 430.4,126.975 437.8,129.031 445.2,131.177 452.6,133.407 460,135.713 467.4,138.09 474.8,140.531 482.2,143.031 489.6,145.583 497,148.182 504.4,150.824 511.8,153.504 519.2,156.216 526.6,158.957 534,161.723 541.4,164.51 548.8,167.314 556.2,170.132 563.6,172.96 571,175.796 578.4,178.636 585.8,181.478 593.2,184.319 600.6,187.157 608,189.989 615.4,192.814 622.8,195.628 630.2,198.432 637.6,201.221 645,203.996 652.4,206.754 659.8,209.495 667.2,212.215 674.6,214.915 682,217.594 689.4,220.249 696.8,222.881 704.2,225.488 711.6,228.069 719,230.624 726.4,233.152 733.8,235.652 741.2,238.124 748.6,240.568 756,242.982 763.4,245.366 770.8,247.72 778.2,250.044 785.6,252.338 793,254.601 800.4,256.832 807.8,259.033 815.2,261.202 822.6,263.34 830,265.447"/>
+<circle cx="213.333" cy="241.242" r="5" class="c-apl"/>
+<circle cx="336.667" cy="112.484" r="5" class="c-enl"/>
+<text x="223.333" y="229.242" class="t t-s t-b k-apl" text-anchor="start">puro: máximo 1/(2e) ≈ 0,184 en G = 0,5</text>
+<text x="348.667" y="102.484" class="t t-s t-b k-enl" text-anchor="start">ranurado: máximo 1/e ≈ 0,368 en G = 1</text>
+<text x="731.333" y="343.96" class="t t-s t-mono k-apl" text-anchor="middle">S = G e^(−2G)</text>
+<text x="682" y="201.594" class="t t-s t-mono k-enl" text-anchor="middle">S = G e^(−G)</text>
+</svg></div><figcaption><b>Rendimiento contra carga ofrecida.</b> La curva rosa es ALOHA puro y la verde, ALOHA ranurado. Cada una sube hasta su máximo y baja después: la red se hunde en colisiones si intenta transmitir más de la cuenta. Ranurar el tiempo duplica la eficiencia.</figcaption></figure><div class="prose"><p>Hay una forma equivalente de verlo con un número finito de estaciones. Si hay <span class="math">N</span> estaciones y en cada ranura cada una transmite con probabilidad <span class="math">p</span>, la ranura es <b>exitosa</b> si transmite exactamente una, con probabilidad <span class="math">S = N p (1-p)^{N-1}</span>. Se maximiza en <span class="math">p = 1/N</span>, y entonces <span class="math">S = (1 - 1/N)^{N-1}</span>, que baja hacia <span class="math">1/e</span> cuando <span class="math">N</span> crece. Con <span class="math">N = 10</span> y <span class="math">p = 0{,}1</span>, <span class="math">S = 0{,}387</span>; con <span class="math">N = 100</span> y <span class="math">p = 0{,}01</span>, <span class="math">0{,}370</span>.</p></div><div class="lab" id="03-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>ALOHA ranurado: cambia el número de estaciones y la probabilidad de transmitir, y compara el rendimiento medido con la curva Np(1-p)^(N-1)</h3></div><p class="hint">Mueve N y p. La curva es la teoría y el punto verde, una simulación de 20.000 ranuras. Pon p = 1/N con el botón y mira que el máximo cae cerca de 0,37 cuando N crece (con N = 2 es 0,5 y con N = 5, 0,41). Sube p: las colisiones (rosa) llenan la tira. Bájalo: casi todas quedan vacías (gris). Cambia la semilla y mira cuánto varía el punto.</p><style>
+[id="03-lab-1"] .r3a-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:8px}
+[id="03-lab-1"] .r3a-svg text{fill:var(--ink);font:500 11px var(--f-mono)}
+[id="03-lab-1"] .r3a-svg .m{fill:var(--muted)}
+[id="03-lab-1"] .r3a-svg .eje{stroke:var(--line);stroke-width:1}
+[id="03-lab-1"] .r3a-svg .teo{fill:none;stroke:var(--c-apl);stroke-width:2.5}
+[id="03-lab-1"] .r3a-svg .ref{stroke:var(--muted);stroke-width:1;stroke-dasharray:5 4}
+[id="03-lab-1"] .r3a-svg .sim{fill:var(--c-enl);stroke:var(--card);stroke-width:1.5}
+[id="03-lab-1"] .r3a-svg .tpt{fill:var(--c-apl);stroke:var(--card);stroke-width:1.5}
+[id="03-lab-1"] .r3a-svg .ok{fill:var(--c-enl)}
+[id="03-lab-1"] .r3a-svg .col{fill:var(--c-apl)}
+[id="03-lab-1"] .r3a-svg .vac{fill:var(--line)}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="r3a-n">Estaciones (N)</label><output id="r3a-n-o"></output><input type="range" id="r3a-n" min="2" max="50" step="1" value="10"></div>
+  <div class="ctl"><label for="r3a-p">Probabilidad de transmitir en una ranura (p)</label><output id="r3a-p-o"></output><input type="range" id="r3a-p" min="1" max="100" step="1" value="10"></div>
+</div>
+<div class="btns">
+  <button type="button" class="primary" id="r3a-sem">Otra semilla</button>
+  <button type="button" id="r3a-opt">Poner p = 1/N (el óptimo)</button>
+</div>
+<svg class="r3a-svg" id="r3a-svg" viewBox="0 0 760 400" role="img" aria-label="Arriba, la curva teórica de rendimiento contra p con el punto medido en la simulación; abajo, el resultado de las primeras 150 ranuras: vacía, éxito o colisión"></svg>
+<div class="readout texto" id="r3a-out" aria-live="polite"></div>
+<p class="hint">ALOHA ranurado: el tiempo se divide en ranuras de una trama; en cada una, cada una de las N estaciones transmite con probabilidad p. Hay éxito solo si transmite exactamente una: probabilidad Np(1−p)^(N−1). Se simulan 20.000 ranuras con una semilla fija. Con N = 10 y p = 0,10 la teoría da 0,387; el máximo para cada N está en p = 1/N, y cuando N crece tiende a 1/e ≈ 0,368 (línea punteada).</p></div><div class="prose"><p>ALOHA no necesita saber si el canal está libre: transmite a ciegas. La mejora obvia es <b>escuchar antes de hablar</b>.</p></div></section>
+<section><h2>CSMA/CD y el Ethernet clásico; CSMA/CA en el inalámbrico (el Wi-Fi y la radio están en Cómo funciona un telco)</h2><div class="prose"><p><b>CSMA</b> (<i>carrier sense multiple access</i>, acceso múltiple con detección de portadora) agrega una regla: antes de transmitir, <b>escucha</b> el medio y solo habla si está libre. Aun así hay colisiones: dos estaciones pueden escuchar «libre» a la vez, o una escucha libre porque la señal de la otra todavía no ha llegado hasta ella (la propagación del capítulo 2).</p><p>El <b>Ethernet clásico</b> (Robert Metcalfe y David Boggs, en Xerox PARC (<i>Palo Alto Research Center</i>), 1973; estándar IEEE (<i>Institute of Electrical and Electronics Engineers</i>) 802.3 desde 1983) comparte un cable coaxial a 10 Mbps y añade <b>detección de colisiones</b>, <b>CSMA/CD</b> (<i>CSMA with collision detection</i>):</p><ol class="steps"><li><span>Escucha el cable. Si está ocupado, espera hasta que se libere.</span></li><li><span>Si está libre, transmite y <b>sigue escuchando</b> mientras transmite.</span></li><li><span>Si detecta una colisión, envía una breve <b>señal de interferencia</b> (<i>jam</i>, 32 bits) para que todos se enteren, y se detiene.</span></li><li><span>Espera un tiempo al azar y vuelve al paso 1. El tiempo es <span class="math">K</span> <b>tiempos de ranura</b> (<i>slot time</i>), con <span class="math">K</span> al azar entre <span class="math">0</span> y <span class="math">2^n - 1</span>, donde <span class="math">n</span> es el número de colisiones seguidas de esa trama (con tope en 10). Duplicar el rango tras cada colisión se llama <b>retroceso exponencial binario</b> (<i>binary exponential backoff</i>): si hay mucha gente, las esperas se alargan solas hasta que alguien pasa.</span></li></ol><p>El tiempo de ranura es <b>512 bits</b>: 51,2 µs a 10 Mbps. No es un número arbitrario: es el tiempo que una estación debe seguir transmitiendo para estar segura de que, si hubo colisión, se enterará. En el peor caso, la señal tarda <span class="math">\tau</span> en llegar al extremo más lejano y la señal de choque tarda otro <span class="math">\tau</span> en volver: hay que seguir transmitiendo <span class="math">2\tau</span>. De ahí sale la <b>trama mínima de 64 bytes</b> (512 bits), y el relleno del capítulo 2.</p></div><figure class="fig fig-flujo" id="03-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 640" style="min-width:760px" role="img" aria-label="Diagrama espacio-tiempo de una colisión en Ethernet clásico. La estación A empieza a transmitir en el tiempo 0. Su señal tarda tau en llegar a B. Justo antes de que llegue, B escucha el cable libre y empieza a transmitir. Las señales chocan cerca de B, que detecta la colisión y envía una señal de interferencia. A detecta la colisión recién a los 2 tau, por lo que debe seguir transmitiendo al menos ese tiempo: de ahí sale la trama mínima de 64 bytes, 512 bits, 51,2 microsegundos a 10 Mbps. Después cada estación espera un número aleatorio K de tiempos de ranura, K entre 0 y 2 elevado a n menos 1, donde n es el número de colisiones, con tope de 10." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r03c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r03c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r03c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r03c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r03c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r03c-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">CSMA/CD: ESCUCHAR, TRANSMITIR, DETECTAR LA COLISIÓN Y ESPERAR UN TIEMPO AL AZAR</text>
+<rect x="60" y="36" width="100" height="34" rx="6" class="c-apl"/>
+<text x="110" y="57" class="t t-b" text-anchor="middle">Estación A</text>
+<rect x="460" y="36" width="100" height="34" rx="6" class="c-apl"/>
+<text x="510" y="57" class="t t-b" text-anchor="middle">Estación B</text>
+<line x1="110" y1="70" x2="110" y2="620" class="vida"/>
+<line x1="510" y1="70" x2="510" y2="620" class="vida"/>
+<rect x="106" y="100" width="8" height="386" class="c-enl"/>
+<text x="96" y="110" class="t t-s t-mono" text-anchor="end">t = 0</text>
+<text x="96" y="126" class="t t-s" text-anchor="end">A empieza</text>
+<line x1="116" y1="100" x2="506" y2="290" class="ln s-enl" marker-end="url(#r03c-enl)" style="stroke-width:2"/>
+<text x="310" y="160" class="t t-s t-b k-enl" text-anchor="middle">señal de A</text>
+<text x="310" y="176" class="t t-xs t-m" text-anchor="middle">tarda τ en llegar</text>
+<rect x="506" y="268" width="8" height="220" class="c-apl"/>
+<text x="524" y="272" class="t t-s" text-anchor="start">B oye el cable libre</text>
+<text x="524" y="288" class="t t-s" text-anchor="start">y empieza a transmitir</text>
+<line x1="504" y1="268" x2="116" y2="458" class="ln s-apl" marker-end="url(#r03c-apl)" style="stroke-width:2"/>
+<text x="300" y="396" class="t t-s t-b k-apl" text-anchor="middle">señal de B</text>
+<circle cx="488" cy="288" r="11" class="c-fis"/>
+<text x="524" y="312" class="t t-s t-b k-fis" text-anchor="start">colisión: B la detecta</text>
+<text x="96" y="456" class="t t-s t-b k-fis" text-anchor="end">A la detecta</text>
+<text x="96" y="472" class="t t-s t-mono" text-anchor="end">a los 2τ</text>
+<rect x="34" y="500" width="152" height="44" rx="6" class="c-fis"/>
+<text x="110" y="518.5" class="t t-s" text-anchor="middle">señal de interferencia</text>
+<text x="110" y="533.5" class="t t-xs" text-anchor="middle">(jam, 32 bits)</text>
+<rect x="34" y="556" width="152" height="44" rx="6" class="caja"/>
+<text x="110" y="574.5" class="t t-s" text-anchor="middle">espera K · 51,2 µs</text>
+<text x="110" y="589.5" class="t t-xs" text-anchor="middle">K al azar</text>
+<rect x="434" y="500" width="152" height="44" rx="6" class="c-fis"/>
+<text x="510" y="518.5" class="t t-s" text-anchor="middle">señal de interferencia</text>
+<text x="510" y="533.5" class="t t-xs" text-anchor="middle">(jam, 32 bits)</text>
+<rect x="434" y="556" width="152" height="44" rx="6" class="caja"/>
+<text x="510" y="574.5" class="t t-s" text-anchor="middle">espera K · 51,2 µs</text>
+<text x="510" y="589.5" class="t t-xs" text-anchor="middle">K al azar</text>
+<rect x="640" y="70" width="240" height="150" rx="6" class="caja"/>
+<text x="760" y="111.5" class="t t-b" text-anchor="middle">Por qué 64 bytes</text>
+<text x="760" y="126.5" class="t t-s" text-anchor="middle">A debe seguir transmitiendo</text>
+<text x="760" y="141.5" class="t t-s" text-anchor="middle">hasta 2τ para enterarse.</text>
+<text x="760" y="156.5" class="t t-s" text-anchor="middle">512 bits a 10 Mbps = 51,2 µs</text>
+<text x="760" y="171.5" class="t t-s" text-anchor="middle">= tiempo de ranura</text>
+<text x="760" y="186.5" class="t t-xs" text-anchor="middle">(cubre la ida y vuelta con margen)</text>
+<rect x="640" y="240" width="240" height="190" rx="6" class="caja"/>
+<text x="760" y="294" class="t t-b" text-anchor="middle">Retroceso exponencial</text>
+<text x="760" y="309" class="t t-s" text-anchor="middle">tras la colisión n:</text>
+<text x="760" y="324" class="t t-s t-mono" text-anchor="middle">K ∈ {0, 1, …, 2ⁿ − 1}</text>
+<text x="760" y="339" class="t t-s" text-anchor="middle">1.ª colisión: K ∈ {0, 1}</text>
+<text x="760" y="354" class="t t-s" text-anchor="middle">2.ª: K ∈ {0 … 3}</text>
+<text x="760" y="369" class="t t-s" text-anchor="middle">tope en n = 10 (K hasta 1.023)</text>
+<text x="760" y="384" class="t t-s" text-anchor="middle">a los 16 intentos se desiste</text>
+</svg></div><figcaption><b>Una colisión vista en el espacio y el tiempo.</b> A transmite en t = 0. Justo antes de que su señal llegue, B oye el cable libre y también transmite. B detecta la colisión casi al instante; A, solo a los 2τ, y por eso debe seguir transmitiendo hasta entonces. Abajo, cada una envía la señal de interferencia y espera K · 51,2 µs. A la derecha, por qué la trama mide al menos 64 bytes y cómo crece el rango de K.</figcaption></figure><div class="prose"><p>La eficiencia de CSMA/CD se aproxima a <span class="math">1/(1 + 5a)</span>, donde <span class="math">a</span> es la relación entre la propagación y la transmisión de una trama (ambas del capítulo 2): con cables cortos o tramas largas, tiende a 1. Es muy superior al 37 % de ALOHA, pero esa receta murió. Hoy cada cable une un equipo con un switch en dos sentidos a la vez (<i>full duplex</i>): no hay medio compartido, no hay colisiones y <b>CSMA/CD ya no se usa</b> en las redes cableadas modernas. Queda en el estándar por compatibilidad.</p><p>El medio compartido sobrevivió en el aire. En el <b>Wi-Fi</b>, una estación no puede escuchar mientras transmite (su propia señal tapa todo), así que no detecta colisiones: las <b>evita</b>, <b>CSMA/CA</b> (<i>collision avoidance</i>). Escucha el canal; si está libre, espera además un tiempo al azar antes de transmitir (con una ventana que crece al doble si falla); y el receptor responde con un <b>acuse</b> (ACK, <i>acknowledgement</i>) por cada trama, porque la única forma de saber que no hubo colisión es que el acuse llegue. Un problema extra es el <b>terminal oculto</b> (<i>hidden node</i>): dos estaciones que no se oyen entre sí pero sí llegan al punto de acceso. Para eso existe el intercambio opcional RTS (<i>request to send</i>) y CTS (<i>clear to send</i>). Cómo funciona el Wi-Fi de la casa, con canales, bandas y potencia, está en <a href="https://aaramirez.github.io/telco/25-el-wi-fi-de-la-casa.html" target="_blank" rel="noopener">El Wi-Fi de la casa</a> de Cómo funciona un telco.</p></div></section>
+<section><h2>Direcciones MAC y ARP</h2><div class="prose"><p>Cada tarjeta de red tiene una <b>dirección MAC</b> (<i>media access control address</i>), de 48 bits (6 bytes), que se escribe como seis pares hexadecimales: <code>02:00:00:00:00:23</code>. Las tres primeras partes (el <b>OUI</b>, <i>organizationally unique identifier</i>) las asigna la IEEE a cada fabricante, y las tres últimas las asigna el fabricante a cada tarjeta. Dos bits del primer byte tienen un significado especial:</p><ul><li>el bit <b>I/G</b> (individual/grupo): 1 indica una dirección de grupo (multidifusión, <i>multicast</i>: un mismo mensaje para varios destinos);</li><li>el bit <b>U/L</b> (universal/local): 1 indica una dirección <b>administrada localmente</b>, que no vino de fábrica.</li></ul><p>Las direcciones del curso empiezan por <code>02</code>, que tiene el bit U/L en 1: son ficticias a propósito. El router de la casa es <code>02:00:00:00:00:01</code>, el portátil, <code>02:00:00:00:00:23</code>, el teléfono, <code>02:00:00:00:00:31</code> y la impresora, <code>02:00:00:00:00:40</code>. La dirección <code>ff:ff:ff:ff:ff:ff</code> es la de <b>difusión</b> (<i>broadcast</i>): la reciben todos los equipos de la red local.</p><p>El portátil, <code>192.168.1.23</code>, quiere hablar con el router, <code>192.168.1.1</code>. Sabe su dirección IP, pero para armar la trama necesita su dirección MAC. El <b>ARP</b> (<i>Address Resolution Protocol</i>, protocolo de resolución de direcciones, <a href="https://www.rfc-editor.org/rfc/rfc826" target="_blank" rel="noopener">RFC 826</a>, de 1982) resuelve justo eso:</p><ol class="steps"><li><span>El portátil envía una <b>petición ARP</b>: «¿quién tiene 192.168.1.1? Díganle a 192.168.1.23.» Va a la dirección de <b>difusión</b>, porque todavía no sabe a quién preguntar.</span></li><li><span>Todos la reciben. Solo el dueño de esa IP responde; los demás la ignoran.</span></li><li><span>El router envía una <b>respuesta ARP</b> solo al portátil (<i>unicast</i>, a un único destinatario): «192.168.1.1 está en <code>02:00:00:00:00:01</code>».</span></li><li><span>El portátil guarda la pareja en su <b>caché ARP</b> y arma la trama.</span></li></ol></div><figure class="fig fig-flujo" id="03-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 560" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de ARP en la casa del extremo A. El portátil, 192.168.1.23 con MAC 02:00:00:00:00:23, quiere hablar con el router 192.168.1.1 y no conoce su MAC. 1, envía una petición ARP a la dirección de difusión ff:ff:ff:ff:ff:ff preguntando quién tiene 192.168.1.1. 2, el switch la inunda hacia el router y la impresora. La impresora, 192.168.1.40, la ignora. 3, el router responde solo al portátil, en unicast: 192.168.1.1 está en 02:00:00:00:00:01. 4, el portátil guarda la pareja en su caché ARP. 5, envía la trama con la MAC del router como destino." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r03d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r03d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r03d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r03d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r03d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r03d-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">ARP EN LA CASA DEL EXTREMO A: DE UNA IP A UNA MAC</text>
+<rect x="35" y="36" width="130" height="44" rx="6" class="c-apl"/>
+<text x="100" y="54.5" class="t t-b" text-anchor="middle">Portátil</text>
+<text x="100" y="69.5" class="t t-xs t-mono" text-anchor="middle">192.168.1.23</text>
+<line x1="100" y1="80" x2="100" y2="540" class="vida"/>
+<rect x="265" y="36" width="130" height="44" rx="6" class="c-enl"/>
+<text x="330" y="54.5" class="t t-b" text-anchor="middle">Switch</text>
+<text x="330" y="69.5" class="t t-xs t-mono" text-anchor="middle">aprende y reenvía</text>
+<line x1="330" y1="80" x2="330" y2="540" class="vida"/>
+<rect x="495" y="36" width="130" height="44" rx="6" class="c-red"/>
+<text x="560" y="54.5" class="t t-b" text-anchor="middle">Router</text>
+<text x="560" y="69.5" class="t t-xs t-mono" text-anchor="middle">192.168.1.1</text>
+<line x1="560" y1="80" x2="560" y2="540" class="vida"/>
+<rect x="725" y="36" width="130" height="44" rx="6" class="caja"/>
+<text x="790" y="54.5" class="t t-b" text-anchor="middle">Impresora</text>
+<text x="790" y="69.5" class="t t-xs t-mono" text-anchor="middle">192.168.1.40</text>
+<line x1="790" y1="80" x2="790" y2="540" class="vida"/>
+<line x1="104" y1="120" x2="326" y2="120" class="ln s-enl" marker-end="url(#r03d-enl)" style="stroke-width:2"/>
+<text x="215" y="108" class="t t-s t-b k-enl" text-anchor="middle">① ARP request</text>
+<text x="215" y="136" class="t t-xs t-mono" text-anchor="middle">dst ff:ff:ff:ff:ff:ff</text>
+<text x="215" y="150" class="t t-xs" text-anchor="middle">«¿quién tiene 192.168.1.1?»</text>
+<line x1="334" y1="190" x2="556" y2="190" class="ln s-enl" marker-end="url(#r03d-enl)" style="stroke-width:2"/>
+<line x1="334" y1="206" x2="786" y2="206" class="ln s-enl ln-d" marker-end="url(#r03d-enl)" style="stroke-width:2"/>
+<text x="445" y="180" class="t t-s t-b k-enl" text-anchor="middle">② difusión: el switch la inunda</text>
+<text x="670" y="224" class="t t-xs t-m" text-anchor="middle">③ la impresora ignora: no es su IP</text>
+<line x1="556" y1="270" x2="334" y2="270" class="ln s-enl" marker-end="url(#r03d-enl)" style="stroke-width:2"/>
+<line x1="326" y1="270" x2="104" y2="270" class="ln s-enl" marker-end="url(#r03d-enl)" style="stroke-width:2"/>
+<text x="330" y="258" class="t t-s t-b k-enl" text-anchor="middle">④ ARP reply, solo a ti (unicast)</text>
+<text x="330" y="288" class="t t-xs" text-anchor="middle">«192.168.1.1 está en 02:00:00:00:00:01»</text>
+<rect x="38" y="320" width="160" height="56" rx="6" class="c-apl"/>
+<text x="118" y="337" class="t t-b" text-anchor="middle">caché ARP</text>
+<text x="118" y="352" class="t t-xs t-mono" text-anchor="middle">192.168.1.1 →</text>
+<text x="118" y="367" class="t t-xs t-mono" text-anchor="middle">02:00:00:00:00:01</text>
+<text x="215" y="338" class="t t-xs t-m" text-anchor="start">⑤ guarda la pareja</text>
+<line x1="104" y1="430" x2="326" y2="430" class="ln s-red" marker-end="url(#r03d-red)" style="stroke-width:2"/>
+<line x1="334" y1="430" x2="556" y2="430" class="ln s-red" marker-end="url(#r03d-red)" style="stroke-width:2"/>
+<text x="330" y="418" class="t t-s t-b k-red" text-anchor="middle">⑥ trama con el paquete IP</text>
+<text x="330" y="448" class="t t-xs t-mono" text-anchor="middle">dst 02:00:00:00:00:01 · src 02:00:00:00:00:23</text>
+<text x="330" y="466" class="t t-xs t-m" text-anchor="middle">el switch ya sabe dónde está cada MAC: solo al router</text>
+<text x="450" y="520" class="t t-xs t-m" text-anchor="middle">ARP resuelve solo dentro de la misma red local: para llegar a 203.0.113.10, el portátil le pregunta por la MAC del router, no del servidor.</text>
+</svg></div><figcaption><b>ARP en la casa del extremo A.</b> El portátil pregunta por difusión; el switch la inunda a todos los puertos; la impresora la ignora; el router responde solo al portátil, que guarda la pareja y envía la trama con la MAC del router como destino.</figcaption></figure><div class="prose"><p>La entrada de la caché caduca al cabo de unos minutos (el tiempo depende del sistema) y se renueva con otra consulta. ARP solo sirve <b>dentro de la misma red local</b>: para llegar a <code>203.0.113.10</code>, que está en otra red, el portátil no busca la MAC del servidor, sino la de su <b>puerta de enlace</b> (el router) y le entrega la trama a él. Esa decisión, de si el destino es «de aquí» o «de allá», se toma en la capa de red (capítulo 4). En IPv6 no hay ARP: lo reemplaza el <i>Neighbor Discovery</i> (descubrimiento de vecinos), que va dentro de ICMPv6 (<i>Internet Control Message Protocol for IPv6</i>, protocolo de mensajes de control de Internet para IPv6; capítulo 4).</p><p>ARP no tiene ninguna autenticación: quien responda primero gana. Un equipo malicioso puede responder «esa IP soy yo» y quedarse con el tráfico (<i>ARP spoofing</i>), un ataque clásico de las redes locales que se estudia en <a href="https://aaramirez.github.io/seguridad-informatica/temario.html" target="_blank" rel="noopener">Seguridad informática</a>.</p><p>El mismo ARP, construido a mano. Este programa (<code>arp_peticion.py</code>) arma, sin enviarla, la petición del portátil con <code>struct</code>. Los 42 bytes son 14 de Ethernet y 28 de ARP:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Arma, sin enviarla, la petición ARP del portátil de la casa: «¿quién tiene 192.168.1.1?»"""</span>
+<span class="ln">import socket</span>
+<span class="ln">import struct</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def mac(texto: str) -&gt; bytes:</span>
+<span class="ln">    return bytes(int(x, 16) for x in texto.split(":"))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">difusion = mac("ff:ff:ff:ff:ff:ff")</span>
+<span class="ln">origen = mac("02:00:00:00:00:23")                  # el portátil</span>
+<span class="ln">ethernet = difusion + origen + struct.pack("!H", 0x0806)           # destino, origen, tipo ARP</span>
+<span class="ln">arp = struct.pack("!HHBBH", 1, 0x0800, 6, 4, 1)                     # Ethernet, IPv4, 6 B, 4 B, petición</span>
+<span class="ln">arp += origen + socket.inet_aton("192.168.1.23")                    # quién pregunta</span>
+<span class="ln">arp += bytes(6) + socket.inet_aton("192.168.1.1")                   # a quién busca (MAC desconocida)</span>
+<span class="ln">trama = ethernet + arp</span>
+<span class="ln">print(len(trama), "bytes antes del relleno y del CRC")              # 42</span>
+<span class="ln">print(trama.hex(" "))</span>
+<span class="ln">print("en el cable: 42 + 18 de relleno + 4 de CRC = 64 bytes")</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira tu tabla ARP y captura una petición real</h3></div><p>Vas a ver los vecinos que tu equipo conoce en la red local y a capturar una petición ARP. La captura no cambia nada en tu red. Necesitas Wireshark (gratuito, de wireshark.org); instálalo con las opciones por omisión.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>(Get-NetRoute -DestinationPrefix 0.0.0.0/0).NextHop</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>arp -a</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>netstat -rn | grep default</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>arp -a</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ip route show default</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ip neigh</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre el primer comando: te dice la dirección de tu puerta de enlace (el router). Corre el segundo: busca esa dirección en la tabla y mira su MAC.</span></li><li><span>Abre Wireshark, elige la interfaz de tu red (la que muestra tráfico) y escribe el filtro de visualización <code>arp</code>. Empieza la captura.</span></li><li><span>Elige una dirección de tu red que no esté en la tabla (la de una impresora, un teléfono u otro equipo de tu casa) y haz <code>ping</code> a ella (en Windows, <code>ping -n 1 &lt;dirección&gt;</code>; en macOS y Linux, <code>ping -c 1 &lt;dirección&gt;</code>).</span></li><li><span>Detén la captura y mira los dos paquetes ARP.</span></li></ol><p><b>Qué observar:</b> la petición va a la dirección de difusión <code>ff:ff:ff:ff:ff:ff</code> y la respuesta vuelve solo a ti, con la MAC del equipo preguntado. En Wireshark, el panel de detalle muestra el tipo <code>0x0806</code>, la IP y la MAC de quien pregunta, y la MAC destino a cero en la petición. Después de la respuesta, <code>arp -a</code> o <code>ip neigh</code> muestran la entrada nueva. Si usas una VPN (<i>virtual private network</i>, red privada virtual) o máquinas virtuales, verás varias interfaces: escoge la del cable o el Wi-Fi.</p></div></section>
+<section><h2>El switch que aprende: la tabla de reenvío y la inundación</h2><div class="prose"><p>El primer dispositivo que conectaba equipos con cables de par trenzado era el <b>concentrador</b> (<i>hub</i>): una repetidora que copia cada trama que recibe por <b>todos</b> los demás puertos. Es un cable compartido con otra forma: hay colisiones y todos oyen todo. Un <b>switch</b> es más inteligente: mira la dirección MAC de destino y envía la trama <b>solo</b> por el puerto donde está ese equipo.</p><p>¿Cómo sabe dónde está cada equipo? <b>Aprendiendo.</b> Nadie le configura nada. Cada vez que llega una trama por un puerto, el switch mira su <b>dirección de origen</b> y la anota en su <b>tabla de reenvío</b> (también <i>tabla MAC</i> o <i>tabla CAM</i>, <i>content-addressable memory</i>): «esta MAC está por este puerto». Para decidir a dónde enviar, mira la dirección de destino:</p><ol class="steps"><li><span>Si está en la tabla, envía la trama <b>solo</b> por ese puerto. Si es el mismo puerto por el que llegó, la descarta (el destino está del mismo lado).</span></li><li><span>Si <b>no</b> está, o es de difusión, la <b>inunda</b> (<i>flooding</i>): la envía por todos los puertos menos por el que llegó.</span></li><li><span>Las entradas <b>caducan</b> (<i>aging</i>) si no se vuelven a ver, típicamente a los 300 segundos, para que un equipo que se mudó de puerto no quede mal anotado.</span></li></ol></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en un portero que no conoce a nadie en el edificio. Al principio, cuando llega un paquete para alguien que no ubica, lo anuncia a gritos en todos los pisos. Pero cada vez que alguien responde o envía algo, el portero anota de qué piso salió. En poco tiempo conoce a todos y deja de gritar: lleva cada paquete directo a su puerta.</p></div><figure class="fig fig-flujo" id="03-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 520" style="min-width:760px" role="img" aria-label="El switch aprende en tres tramas. Puertos: 1 portátil con MAC 02:00:00:00:00:23, 2 router con 02:00:00:00:00:01, 3 teléfono con 02:00:00:00:00:31, 4 impresora con 02:00:00:00:00:40. Trama 1, del portátil al router: la tabla está vacía, el switch aprende que 23 está en el puerto 1 y, como no conoce el destino, inunda por los puertos 2, 3 y 4. Trama 2, del router al portátil: aprende que 01 está en el puerto 2 y, como conoce el destino, reenvía solo por el puerto 1. Trama 3, del portátil al router: ya conoce ambos, reenvía solo por el puerto 2." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r03e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r03e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r03e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r03e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r03e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r03e-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL SWITCH APRENDE MIRANDO EL ORIGEN, Y LO QUE NO SABE, LO INUNDA</text>
+<text x="160" y="54" class="t t-b t-mono" text-anchor="middle">Trama 1: :23 → :01</text>
+<text x="160" y="72" class="t t-xs t-m" text-anchor="middle">tabla vacía</text>
+<rect x="20" y="90" width="134" height="50" rx="6" class="c-apl"/>
+<text x="87" y="111.5" class="t t-s t-b" text-anchor="middle">p1 portátil</text>
+<text x="87" y="126.5" class="t t-xs" text-anchor="middle">:23 · entra</text>
+<rect x="162" y="90" width="134" height="50" rx="6" class="c-enl"/>
+<text x="229" y="111.5" class="t t-s t-b" text-anchor="middle">p2 router</text>
+<text x="229" y="126.5" class="t t-xs" text-anchor="middle">:01 · sale</text>
+<rect x="20" y="150" width="134" height="50" rx="6" class="c-enl"/>
+<text x="87" y="171.5" class="t t-s t-b" text-anchor="middle">p3 teléfono</text>
+<text x="87" y="186.5" class="t t-xs" text-anchor="middle">:31 · sale</text>
+<rect x="162" y="150" width="134" height="50" rx="6" class="c-enl"/>
+<text x="229" y="171.5" class="t t-s t-b" text-anchor="middle">p4 impresora</text>
+<text x="229" y="186.5" class="t t-xs" text-anchor="middle">:40 · sale</text>
+<text x="160" y="236" class="t t-s t-b" text-anchor="middle">aprende :23 → puerto 1</text>
+<text x="160" y="254" class="t t-s" text-anchor="middle">destino desconocido: inunda</text>
+<text x="160" y="272" class="t t-s" text-anchor="middle">(los puertos 2, 3 y 4)</text>
+<rect x="24" y="306" width="272" height="42" rx="6" class="c-fis"/>
+<text x="160" y="323.5" class="t t-xs t-b" text-anchor="middle">tabla de reenvío</text>
+<text x="160" y="338.5" class="t t-xs t-mono" text-anchor="middle">02:00:00:00:00:23 → p1</text>
+<text x="455" y="54" class="t t-b t-mono" text-anchor="middle">Trama 2: :01 → :23</text>
+<text x="455" y="72" class="t t-xs t-m" text-anchor="middle">ya sabe a :23</text>
+<rect x="315" y="90" width="134" height="50" rx="6" class="c-enl"/>
+<text x="382" y="111.5" class="t t-s t-b" text-anchor="middle">p1 portátil</text>
+<text x="382" y="126.5" class="t t-xs" text-anchor="middle">:23 · sale</text>
+<rect x="457" y="90" width="134" height="50" rx="6" class="c-apl"/>
+<text x="524" y="111.5" class="t t-s t-b" text-anchor="middle">p2 router</text>
+<text x="524" y="126.5" class="t t-xs" text-anchor="middle">:01 · entra</text>
+<rect x="315" y="150" width="134" height="50" rx="6" class="caja"/>
+<text x="382" y="171.5" class="t t-s t-b" text-anchor="middle">p3 teléfono</text>
+<text x="382" y="186.5" class="t t-xs" text-anchor="middle">:31 · no recibe</text>
+<rect x="457" y="150" width="134" height="50" rx="6" class="caja"/>
+<text x="524" y="171.5" class="t t-s t-b" text-anchor="middle">p4 impresora</text>
+<text x="524" y="186.5" class="t t-xs" text-anchor="middle">:40 · no recibe</text>
+<text x="455" y="236" class="t t-s t-b" text-anchor="middle">aprende :01 → puerto 2</text>
+<text x="455" y="254" class="t t-s" text-anchor="middle">destino conocido:</text>
+<text x="455" y="272" class="t t-s" text-anchor="middle">solo por el puerto 1</text>
+<rect x="319" y="306" width="272" height="60" rx="6" class="caja"/>
+<text x="455" y="325" class="t t-xs t-b" text-anchor="middle">tabla de reenvío</text>
+<text x="455" y="340" class="t t-xs t-mono" text-anchor="middle">02:00:00:00:00:23 → p1</text>
+<text x="455" y="355" class="t t-xs t-mono" text-anchor="middle">02:00:00:00:00:01 → p2</text>
+<text x="750" y="54" class="t t-b t-mono" text-anchor="middle">Trama 3: :23 → :01</text>
+<text x="750" y="72" class="t t-xs t-m" text-anchor="middle">ya sabe a los dos</text>
+<rect x="610" y="90" width="134" height="50" rx="6" class="c-apl"/>
+<text x="677" y="111.5" class="t t-s t-b" text-anchor="middle">p1 portátil</text>
+<text x="677" y="126.5" class="t t-xs" text-anchor="middle">:23 · entra</text>
+<rect x="752" y="90" width="134" height="50" rx="6" class="c-enl"/>
+<text x="819" y="111.5" class="t t-s t-b" text-anchor="middle">p2 router</text>
+<text x="819" y="126.5" class="t t-xs" text-anchor="middle">:01 · sale</text>
+<rect x="610" y="150" width="134" height="50" rx="6" class="caja"/>
+<text x="677" y="171.5" class="t t-s t-b" text-anchor="middle">p3 teléfono</text>
+<text x="677" y="186.5" class="t t-xs" text-anchor="middle">:31 · no recibe</text>
+<rect x="752" y="150" width="134" height="50" rx="6" class="caja"/>
+<text x="819" y="171.5" class="t t-s t-b" text-anchor="middle">p4 impresora</text>
+<text x="819" y="186.5" class="t t-xs" text-anchor="middle">:40 · no recibe</text>
+<text x="750" y="236" class="t t-s t-b" text-anchor="middle">refresca :23 → puerto 1</text>
+<text x="750" y="254" class="t t-s" text-anchor="middle">destino conocido:</text>
+<text x="750" y="272" class="t t-s" text-anchor="middle">solo por el puerto 2</text>
+<rect x="614" y="306" width="272" height="60" rx="6" class="caja"/>
+<text x="750" y="325" class="t t-xs t-b" text-anchor="middle">tabla de reenvío</text>
+<text x="750" y="340" class="t t-xs t-mono" text-anchor="middle">02:00:00:00:00:23 → p1</text>
+<text x="750" y="355" class="t t-xs t-mono" text-anchor="middle">02:00:00:00:00:01 → p2</text>
+<text x="450" y="440" class="t t-s t-m" text-anchor="middle">Las MAC completas son 02:00:00:00:00:23 (portátil), :01 (router), :31 (teléfono) y :40 (impresora).</text>
+<text x="450" y="462" class="t t-s t-m" text-anchor="middle">Una dirección de difusión (ff:ff:ff:ff:ff:ff), como la de ARP, siempre se inunda. Una entrada sin uso caduca a los 300 s (valor típico).</text>
+<text x="450" y="484" class="t t-s t-b" text-anchor="middle">Lo que el switch aprende es del origen; lo que decide es por el destino.</text>
+</svg></div><figcaption><b>El switch aprende en tres tramas.</b> Cuatro puertos: portátil (:23), router (:01), teléfono (:31) e impresora (:40). Trama 1, de :23 a :01: la tabla está vacía; aprende :23 y, sin saber dónde está :01, inunda. Trama 2, de :01 a :23: aprende :01 y envía solo al puerto 1. Trama 3: ya conoce a los dos y la lleva solo al puerto 2.</figcaption></figure><div class="prose"><p>Con ello el switch separa los <b>dominios de colisión</b> (cada puerto es uno, y con <i>full duplex</i> no hay colisiones) pero no los de <b>difusión</b>: un solo switch es un solo <b>dominio de difusión</b> (<i>broadcast domain</i>), y la petición ARP llega a todos los equipos. Con switches de verdad, dos equipos pueden hablar a la vez a toda velocidad mientras otros dos hablan en otro par de puertos: es un salto enorme respecto al cable compartido. Por dentro, la tabla es un mapa de MAC a puerto que se consulta en cada trama: una tabla <i>hash</i> (de dispersión, la estructura de <a href="https://aaramirez.github.io/algoritmos/05-tablas-hash.html" target="_blank" rel="noopener">Tablas hash</a>, de Algoritmos) o una memoria CAM, que busca en un solo ciclo; las memorias asociativas del hardware están en <a href="https://aaramirez.github.io/arquitectura-del-computador/11-jerarquia-de-memoria.html" target="_blank" rel="noopener">Jerarquía de memoria</a>, de Arquitectura del computador.</p><p>Los switches reenvían en uno de dos modos: <b>almacenar y reenviar</b> (<i>store-and-forward</i>), que recibe la trama completa y comprueba el CRC antes de enviarla, o <b>corte directo</b> (<i>cut-through</i>), que empieza a enviarla en cuanto lee la MAC de destino, con menos retardo pero reenviando también tramas dañadas. La tabla tiene un tamaño finito (miles o decenas de miles de entradas), y un atacante puede llenarla con tramas de MAC falsas (<i>MAC flooding</i>): entonces el switch se comporta como un concentrador y todos oyen todo.</p></div></section>
+<section><h2>Bucles y el árbol de expansión (STP): el algoritmo de Radia Perlman</h2><div class="prose"><p>Para que la red sea robusta, se conectan los switches con más de un camino. Pero un enlace redundante forma un <b>bucle</b> (<i>loop</i>), y en una red de switches un bucle es una catástrofe. La trama Ethernet <b>no tiene un contador de saltos</b> (como el TTL, <i>time to live</i>, de IP): una trama inundada que encuentra un bucle da vueltas para siempre, y en cada switch se <b>multiplica</b> porque la inunda por todos los puertos. Una sola difusión puede tumbar toda la red en segundos: es una <b>tormenta de difusión</b> (<i>broadcast storm</i>). Además, las tablas se vuelven locas, porque la misma MAC aparece entrando por puertos distintos.</p><p>La solución es hacer que, <b>lógicamente</b>, la red no tenga bucles: apagar algunos enlaces redundantes hasta que se necesiten. Radia Perlman, en 1985, en Digital Equipment, inventó el <b>protocolo del árbol de expansión</b> (<i>Spanning Tree Protocol</i>, STP), hoy estandarizado en IEEE 802.1D. Un <b>árbol de expansión</b> (<i>spanning tree</i>) es un subgrafo que conecta todos los nodos sin ciclos (el concepto de Matemáticas discretas; el cálculo de un árbol mínimo está en Algoritmos). Los switches lo calculan solos, hablando entre sí con mensajes llamados <b>BPDU</b> (<i>bridge protocol data unit</i>):</p><ol class="steps"><li><span><b>Elegir la raíz.</b> Cada switch tiene un <b>identificador de puente</b> (<i>bridge ID</i>): una prioridad (por omisión 32.768, configurable en saltos de 4.096) más su dirección MAC. El de <b>menor</b> identificador es la <b>raíz</b>. En nuestra red, S1 tiene prioridad 4096 y gana.</span></li><li><span><b>Elegir el puerto raíz de cada switch.</b> Cada switch que no es la raíz elige el puerto con el menor <b>costo</b> hacia la raíz. El costo de cada enlace depende de su velocidad (clásicamente, 4 para 1 Gbps, 19 para 100 Mbps y 100 para 10 Mbps). Si dos caminos empatan, gana el vecino de menor identificador.</span></li><li><span><b>Elegir un puerto designado por enlace.</b> En cada enlace, el extremo del switch más cercano a la raíz es el <b>designado</b>: reenvía tramas hacia ese enlace.</span></li><li><span><b>Bloquear el resto.</b> Los puertos que no son raíz ni designados se <b>bloquean</b>: no reenvían datos, pero siguen escuchando BPDU por si el camino principal falla.</span></li></ol></div><figure class="fig fig-flujo" id="03-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 640" style="min-width:760px" role="img" aria-label="Diagrama de secuencia del árbol de expansión (STP) entre cuatro switches, S3, S1, S2 y S4, unidos en anillo por enlaces de costo 4: S1 con S3, S1 con S2, S2 con S4 y S3 con S4. Paso 1, elegir la raíz: S1 envía a S3 y a S2 una BPDU que dice raíz 4096.0a:01, costo 0; como 4096 es menor que 32768, S1 es la raíz. Paso 2, puerto raíz: S2 y S3 eligen el puerto hacia S1, con costo 0 más 4, igual a 4, y reenvían a S4 una BPDU con costo 4; S4 recibe dos con costo 8, empata y gana S2 por su identificador menor, así que su puerto raíz va hacia S2. Paso 3, puerto designado: en cada enlace, el extremo más cercano a la raíz reenvía; son los dos puertos de S1 y el puerto de S2 y el de S3 hacia S4. Paso 4, bloqueo: el puerto de S4 hacia S3 no es raíz ni designado, queda bloqueado; las BPDU de S3 siguen llegando, pero no pasan tramas de datos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r03f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r03f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r03f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r03f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r03f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r03f-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="12.6" y="22" class="t t-xs t-b t-m" text-anchor="start">STP: CUATRO SWITCHES SE PASAN BPDU Y ABREN UN ÁRBOL</text>
+<rect x="20" y="36" width="120" height="44" rx="6" class="c-enl"/>
+<text x="80" y="54.5" class="t t-b" text-anchor="middle">Switch S3</text>
+<text x="80" y="69.5" class="t t-xs t-mono" text-anchor="middle">32768.0a:03</text>
+<line x1="80" y1="80" x2="80" y2="625" class="vida"/>
+<rect x="180" y="36" width="120" height="44" rx="6" class="c-red"/>
+<text x="240" y="54.5" class="t t-b" text-anchor="middle">Switch S1</text>
+<text x="240" y="69.5" class="t t-xs t-mono" text-anchor="middle">4096.0a:01</text>
+<line x1="240" y1="80" x2="240" y2="625" class="vida"/>
+<rect x="340" y="36" width="120" height="44" rx="6" class="c-enl"/>
+<text x="400" y="54.5" class="t t-b" text-anchor="middle">Switch S2</text>
+<text x="400" y="69.5" class="t t-xs t-mono" text-anchor="middle">32768.0a:02</text>
+<line x1="400" y1="80" x2="400" y2="625" class="vida"/>
+<rect x="500" y="36" width="120" height="44" rx="6" class="c-enl"/>
+<text x="560" y="54.5" class="t t-b" text-anchor="middle">Switch S4</text>
+<text x="560" y="69.5" class="t t-xs t-mono" text-anchor="middle">32768.0a:04</text>
+<line x1="560" y1="80" x2="560" y2="625" class="vida"/>
+<line x1="236.6" y1="124" x2="83.4" y2="124" class="ln s-enl" marker-end="url(#r03f-enl)" style="stroke-width:2"/>
+<line x1="243.4" y1="124" x2="396.6" y2="124" class="ln s-enl" marker-end="url(#r03f-enl)" style="stroke-width:2"/>
+<text x="160" y="112" class="t t-s t-b k-enl" text-anchor="middle">① BPDU de S1</text>
+<text x="320" y="112" class="t t-s t-b k-enl" text-anchor="middle">① BPDU de S1</text>
+<text x="160" y="142" class="t t-xs t-mono" text-anchor="middle">raíz 4096.0a:01</text>
+<text x="320" y="142" class="t t-xs t-mono" text-anchor="middle">raíz 4096.0a:01</text>
+<text x="160" y="156" class="t t-xs" text-anchor="middle">costo 0</text>
+<text x="320" y="156" class="t t-xs" text-anchor="middle">costo 0</text>
+<rect x="10" y="184" width="140" height="44" rx="6" class="c-red"/>
+<text x="80" y="201" class="t t-xs t-b" text-anchor="middle">② puerto raíz (R)</text>
+<text x="80" y="217" class="t t-xs" text-anchor="middle">0 + 4 = costo 4</text>
+<rect x="330" y="184" width="140" height="44" rx="6" class="c-red"/>
+<text x="400" y="201" class="t t-xs t-b" text-anchor="middle">② puerto raíz (R)</text>
+<text x="400" y="217" class="t t-xs" text-anchor="middle">0 + 4 = costo 4</text>
+<line x1="405.1" y1="262" x2="556.6" y2="262" class="ln s-enl" marker-end="url(#r03f-enl)" style="stroke-width:2"/>
+<text x="480.8" y="250" class="t t-s t-b k-enl" text-anchor="middle">② BPDU de S2</text>
+<text x="480.8" y="278" class="t t-xs" text-anchor="middle">raíz S1 · costo 4</text>
+<line x1="85.1" y1="306" x2="556.6" y2="306" class="ln s-enl" marker-end="url(#r03f-enl)" style="stroke-width:2"/>
+<text x="320" y="294" class="t t-s t-b k-enl" text-anchor="middle">② BPDU de S3</text>
+<text x="320" y="322" class="t t-xs" text-anchor="middle">raíz S1 · costo 4</text>
+<rect x="475" y="336" width="170" height="62" rx="6" class="c-red"/>
+<text x="560" y="353" class="t t-xs t-b" text-anchor="middle">② puerto raíz (R) hacia S2</text>
+<text x="560" y="368" class="t t-xs" text-anchor="middle">4 + 4 = 8 por S2 y por S3</text>
+<text x="560" y="383" class="t t-xs" text-anchor="middle">empate: gana S2 (ID menor)</text>
+<rect x="10" y="424" width="140" height="44" rx="6" class="c-enl"/>
+<text x="80" y="441" class="t t-xs t-b" text-anchor="middle">③ designado (D)</text>
+<text x="80" y="457" class="t t-xs" text-anchor="middle">el puerto hacia S4</text>
+<rect x="170" y="424" width="140" height="44" rx="6" class="c-enl"/>
+<text x="240" y="441" class="t t-xs t-b" text-anchor="middle">③ designado (D)</text>
+<text x="240" y="457" class="t t-xs" text-anchor="middle">sus dos puertos</text>
+<rect x="330" y="424" width="140" height="44" rx="6" class="c-enl"/>
+<text x="400" y="441" class="t t-xs t-b" text-anchor="middle">③ designado (D)</text>
+<text x="400" y="457" class="t t-xs" text-anchor="middle">el puerto hacia S4</text>
+<rect x="475" y="504" width="170" height="46" rx="6" class="c-apl"/>
+<text x="560" y="522" class="t t-xs t-b" text-anchor="middle">④ bloqueado (B)</text>
+<text x="560" y="538" class="t t-xs" text-anchor="middle">el puerto hacia S3</text>
+<line x1="85.1" y1="590" x2="556.6" y2="590" class="ln s-apl ln-d" marker-end="url(#r03f-apl)" style="stroke-width:2"/>
+<text x="320" y="578" class="t t-s t-b k-apl" text-anchor="middle">④ las BPDU de S3 siguen llegando</text>
+<text x="320" y="608" class="t t-xs t-m" text-anchor="middle">pero por ese puerto ya no pasan tramas de datos</text>
+<rect x="665" y="96" width="215" height="82" rx="6" class="caja"/>
+<text x="772.5" y="116" class="t t-b" text-anchor="middle">1 · Elegir la raíz</text>
+<text x="772.5" y="134" class="t t-xs" text-anchor="middle">gana el menor identificador:</text>
+<text x="772.5" y="148" class="t t-xs t-mono" text-anchor="middle">prioridad.MAC</text>
+<text x="772.5" y="164" class="t t-xs" text-anchor="middle">4096 gana a 32768</text>
+<rect x="665" y="184" width="215" height="236" rx="6" class="caja"/>
+<text x="772.5" y="204" class="t t-b" text-anchor="middle">2 · Puerto raíz</text>
+<text x="772.5" y="222" class="t t-xs" text-anchor="middle">cada switch que no es la raíz</text>
+<text x="772.5" y="236" class="t t-xs" text-anchor="middle">elige su puerto de menor costo</text>
+<text x="772.5" y="250" class="t t-xs" text-anchor="middle">hacia la raíz</text>
+<text x="772.5" y="274" class="t t-xs t-m" text-anchor="middle">costo de un enlace:</text>
+<text x="772.5" y="290" class="t t-xs t-mono" text-anchor="middle">1 Gbps = 4</text>
+<text x="772.5" y="304" class="t t-xs t-mono" text-anchor="middle">100 Mbps = 19</text>
+<text x="772.5" y="318" class="t t-xs t-mono" text-anchor="middle">10 Mbps = 100</text>
+<text x="772.5" y="340" class="t t-xs t-m" text-anchor="middle">en un empate, gana el vecino</text>
+<text x="772.5" y="354" class="t t-xs t-m" text-anchor="middle">de menor identificador</text>
+<rect x="665" y="424" width="215" height="64" rx="6" class="caja"/>
+<text x="772.5" y="444" class="t t-b" text-anchor="middle">3 · Puerto designado</text>
+<text x="772.5" y="462" class="t t-xs" text-anchor="middle">en cada enlace, el extremo</text>
+<text x="772.5" y="476" class="t t-xs" text-anchor="middle">más cercano a la raíz reenvía</text>
+<rect x="665" y="504" width="215" height="64" rx="6" class="caja"/>
+<text x="772.5" y="524" class="t t-b" text-anchor="middle">4 · Bloqueo</text>
+<text x="772.5" y="542" class="t t-xs" text-anchor="middle">lo que no es raíz ni designado</text>
+<text x="772.5" y="556" class="t t-xs" text-anchor="middle">se bloquea: el bucle se abre</text>
+</svg></div><figcaption><b>Cómo cuatro switches abren un árbol con BPDU.</b> Los switches están en anillo (S1–S2, S1–S3, S2–S4 y S3–S4, cada enlace de costo 4). ① S1, con prioridad 4096, anuncia que es la raíz. ② S2 y S3 eligen su puerto raíz (R, el de menor costo hacia la raíz) y avisan a S4; S4 recibe dos ofertas de costo 8, empata y gana S2 por su identificador menor. ③ En cada enlace, el extremo más cercano a la raíz es el designado (D) y reenvía. ④ El puerto de S4 hacia S3 no es raíz ni designado: queda bloqueado (B), sigue oyendo BPDU y el bucle desaparece.</figcaption></figure><div class="prose"><p>Cuando un enlace activo falla, los switches recalculan y el puerto bloqueado pasa a reenviar. El STP original tardaba entre 30 y 50 segundos en converger (esperaba 20 s a que expirara la información vieja y pasaba 15 s en cada uno de los estados de escucha y aprendizaje). Para una llamada o un chat, es una eternidad. <b>RSTP</b> (<i>Rapid Spanning Tree Protocol</i>, IEEE 802.1w, 2001) negocia entre vecinos y converge en un segundo o dos; hoy casi todo equipo usa RSTP o sus variantes.</p><p>STP tiene un costo: los enlaces bloqueados son capacidad <b>desperdiciada</b>. Por eso, en las redes modernas, el bucle se evita con otras ideas: se enrutan los paquetes (capa 3) en el borde en lugar de conmutar tramas, o se usan topologías que reparten el tráfico por varios caminos (las redes Clos y ECMP (<i>equal-cost multipath</i>, caminos múltiples de igual costo) del capítulo 13). Cómo se ve esto en una red de operador está en <a href="https://aaramirez.github.io/telco/04-ethernet-y-switching.html" target="_blank" rel="noopener">Ethernet y switching</a> de Cómo funciona un telco. Perlman, además, escribió un poema, <i>Algorhyme</i>, que resume el algoritmo en rima: «I think that I shall never see / a graph more lovely than a tree.»</p></div><div class="lab" id="03-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una red de switches: envía tramas y mira cómo se llenan las tablas; agrega un enlace que forma un bucle y activa STP</h3></div><p class="hint">Envía una trama del portátil al router y mira cómo se llenan las tablas de los cuatro switches (primero inundan, después van directo). Agrega el enlace S2–S4: se forma un bucle y una trama de difusión se multiplica sin parar. Activa STP: se elige la raíz, se bloquea un puerto y la tormenta desaparece. Prueba también la secuencia de tres tramas de la figura.</p><style>
+[id="03-lab-2"] .r3b-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:8px}
+[id="03-lab-2"] .r3b-svg text{fill:var(--ink);font:500 11px var(--f-mono)}
+[id="03-lab-2"] .r3b-svg .m{fill:var(--muted)}
+[id="03-lab-2"] .r3b-svg .enl{stroke:var(--c-enl);stroke-width:3;fill:none}
+[id="03-lab-2"] .r3b-svg .blo{stroke:var(--c-apl);stroke-width:3;fill:none;stroke-dasharray:6 5}
+[id="03-lab-2"] .r3b-svg .sw{fill:var(--c-red-s);stroke:var(--c-red);stroke-width:1.5}
+[id="03-lab-2"] .r3b-svg .raiz{fill:var(--c-fis-s);stroke:var(--c-fis);stroke-width:2}
+[id="03-lab-2"] .r3b-svg .ho{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+[id="03-lab-2"] .r3b-svg .ho.dest{fill:var(--c-enl-s);stroke:var(--c-enl)}
+[id="03-lab-2"] .r3b-svg .ho.orig{fill:var(--c-apl-s);stroke:var(--c-apl)}
+[id="03-lab-2"] .r3b-svg .cop{fill:var(--c-fis);font-weight:700}
+[id="03-lab-2"] .r3b-svg .pr{fill:var(--card);stroke:var(--muted);stroke-width:1}
+[id="03-lab-2"] .r3b-fila{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end}
+[id="03-lab-2"] .r3b-fila label{display:grid;gap:3px;font:500 .84rem var(--f-display)}
+[id="03-lab-2"] .r3b-fila label.c{display:flex;gap:6px;align-items:center}
+[id="03-lab-2"] .r3b-tab{width:100%;border-collapse:collapse;font:500 .76rem var(--f-mono);table-layout:fixed}
+[id="03-lab-2"] .r3b-tab th,[id="03-lab-2"] .r3b-tab td{padding:4px 6px;border:1px solid var(--line);vertical-align:top;text-align:left;overflow-wrap:anywhere}
+[id="03-lab-2"] .r3b-tab th{font-family:var(--f-display);color:var(--muted)}
+</style>
+<div class="r3b-fila">
+  <label>Origen<select id="r3b-o"><option value="portatil">portátil (:23)</option><option value="router">router (:01)</option><option value="telefono">teléfono (:31)</option><option value="impresora">impresora (:40)</option></select></label>
+  <label>Destino<select id="r3b-d"><option value="router">router (:01)</option><option value="portatil">portátil (:23)</option><option value="telefono">teléfono (:31)</option><option value="impresora">impresora (:40)</option><option value="difusion">difusión (ff:ff:ff:ff:ff:ff)</option></select></label>
+  <label class="c"><input type="checkbox" id="r3b-bucle"> agregar el enlace S2–S4 (forma un bucle)</label>
+  <label class="c"><input type="checkbox" id="r3b-stp"> activar STP</label>
+</div>
+<div class="btns">
+  <button type="button" class="primary" id="r3b-env">Enviar trama</button>
+  <button type="button" id="r3b-seq">Secuencia: :23→:01, :01→:23, :23→:01</button>
+  <button type="button" id="r3b-vac">Vaciar las tablas</button>
+</div>
+<svg class="r3b-svg" id="r3b-svg" viewBox="0 0 760 420" role="img" aria-label="Cuatro switches y cuatro equipos. Los enlaces se dibujan en verde si reenvían y punteados en rojo si STP los bloquea; el número naranja junto a cada enlace es cuántas copias de la última trama lo cruzaron"></svg>
+<table class="r3b-tab" id="r3b-tab"></table>
+<div class="readout texto" id="r3b-out" aria-live="polite"></div>
+<p class="hint">Cada switch aprende la dirección de origen de cada trama que recibe (en qué puerto entró) y reenvía por la dirección de destino: si la conoce, solo por ese puerto; si no, o si es de difusión, por todos los demás. Sin el enlace extra, la red es un árbol y todo funciona. Con el enlace S2–S4 y sin STP, una trama inundada da vueltas sin parar: la simulación se detiene a las 300 copias (una tormenta de difusión). Con STP, el switch de menor identificador es la raíz (S1, prioridad 4096), cada enlace cuesta 4 y el puerto de S4 hacia S3 queda bloqueado, como en la figura del capítulo.</p></div></section>
+<section><h2>VLAN y el diseño de una red local</h2><div class="prose"><p>Todos los equipos de un switch están en el mismo dominio de difusión. En una red grande, eso es un problema de <b>escala</b> (cada difusión llega a todos y los ARP de miles de equipos son ruido), de <b>seguridad</b> (el invitado oye las difusiones del servidor de nómina) y de <b>gestión</b> (reorganizar equipos exige mover cables). Una <b>VLAN</b> (<i>virtual local area network</i>, red local virtual) divide <b>un solo switch físico en varios switches lógicos</b>: cada puerto se asigna a una VLAN, y las tramas de una VLAN nunca llegan a los puertos de otra.</p><p>Cuando una VLAN se extiende por varios switches, el enlace entre ellos (un <b>troncal</b>, <i>trunk</i>) lleva tramas de todas las VLAN y necesita saber a cuál pertenece cada una. Para eso el estándar IEEE 802.1Q inserta una <b>etiqueta</b> (<i>tag</i>) de 4 bytes después de la MAC de origen: dos bytes con el valor <code>0x8100</code> que avisan de la etiqueta, 3 bits de prioridad, 1 bit de elegibilidad de descarte y <b>12 bits</b> con el identificador de VLAN (VID, <i>VLAN identifier</i>). Con 12 bits hay 4.096 valores, y el 0 y el 4095 están reservados: se pueden usar 4.094 VLAN. La trama máxima pasa de 1.518 a 1.522 bytes. Los <b>puertos de acceso</b> (<i>access</i>) conectan equipos y no llevan etiqueta; el switch la agrega y la quita.</p></div><figure class="fig fig-esquema" id="03-diagrama-7"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:760px" role="img" aria-label="Dos VLAN sobre dos switches unidos por un enlace troncal. La VLAN 10, equipos de la casa, tiene el portátil y la impresora; la VLAN 20, invitados, tiene dos equipos de invitados. Cada switch conecta sus puertos de acceso sin etiqueta y el troncal lleva las tramas de las dos VLAN con una etiqueta IEEE 802.1Q de 4 bytes después de la dirección de origen: identificador de protocolo 0x8100 de 16 bits, prioridad de 3 bits, un bit de elegibilidad de descarte y el identificador de VLAN de 12 bits. Las VLAN 10 y 20 no se ven entre sí en el enlace de datos: necesitan un router para comunicarse." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r03g-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r03g-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r03g-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r03g-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r03g-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r03g-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">VLAN: UNA RED FÍSICA, VARIAS REDES LÓGICAS</text>
+<rect x="70" y="90" width="160" height="40" rx="6" class="c-enl"/>
+<text x="150" y="114" class="t t-s" text-anchor="middle">Portátil · :23</text>
+<rect x="70" y="140" width="160" height="40" rx="6" class="c-enl"/>
+<text x="150" y="164" class="t t-s" text-anchor="middle">Impresora · :40</text>
+<rect x="70" y="220" width="160" height="40" rx="6" class="c-apl"/>
+<text x="150" y="244" class="t t-s" text-anchor="middle">Invitado 1</text>
+<rect x="670" y="90" width="160" height="40" rx="6" class="c-enl"/>
+<text x="750" y="114" class="t t-s" text-anchor="middle">Equipo casa 2</text>
+<rect x="670" y="220" width="160" height="40" rx="6" class="c-apl"/>
+<text x="750" y="244" class="t t-s" text-anchor="middle">Invitado 2</text>
+<rect x="330" y="90" width="100" height="170" rx="6" class="caja"/>
+<text x="380" y="179" class="t t-b" text-anchor="middle">Switch A</text>
+<rect x="470" y="90" width="100" height="170" rx="6" class="caja"/>
+<text x="520" y="179" class="t t-b" text-anchor="middle">Switch B</text>
+<line x1="230" y1="110" x2="330" y2="110" class="ln s-enl" style="stroke-width:2.5"/>
+<line x1="230" y1="160" x2="330" y2="160" class="ln s-enl" style="stroke-width:2.5"/>
+<line x1="230" y1="240" x2="330" y2="240" class="ln s-apl" style="stroke-width:2.5"/>
+<line x1="570" y1="110" x2="670" y2="110" class="ln s-enl" style="stroke-width:2.5"/>
+<line x1="570" y1="240" x2="670" y2="240" class="ln s-apl" style="stroke-width:2.5"/>
+<line x1="430" y1="170" x2="470" y2="170" class="ln s-fis" style="stroke-width:5"/>
+<text x="450" y="82" class="t t-xs t-b k-fis" text-anchor="middle">troncal 802.1Q</text>
+<text x="280" y="78" class="t t-xs t-m" text-anchor="middle">acceso VLAN 10 (sin etiqueta)</text>
+<text x="280" y="270" class="t t-xs t-m" text-anchor="middle">acceso VLAN 20</text>
+<text x="450" y="290" class="t t-s" text-anchor="middle">VLAN 10 y VLAN 20 comparten cable y switches, pero no se ven:</text>
+<text x="450" y="308" class="t t-s" text-anchor="middle">para hablar entre ellas hace falta un router (capa 3).</text>
+<text x="30" y="340" class="t t-s t-b" text-anchor="start">Trama en el troncal, con la etiqueta de 4 bytes después de la MAC de origen:</text>
+<rect x="30" y="356" width="90" height="34" rx="6" class="c-enl"/>
+<text x="75" y="377" class="t t-xs" text-anchor="middle">MAC dst 6</text>
+<rect x="120" y="356" width="90" height="34" rx="6" class="c-enl"/>
+<text x="165" y="377" class="t t-xs" text-anchor="middle">MAC src 6</text>
+<rect x="210" y="356" width="110" height="34" rx="6" class="c-fis"/>
+<text x="265" y="377" class="t t-xs" text-anchor="middle">TPID 0x8100</text>
+<rect x="320" y="356" width="160" height="34" rx="6" class="c-fis"/>
+<text x="400" y="377" class="t t-xs" text-anchor="middle">PCP 3 · DEI 1 · VID 12</text>
+<rect x="480" y="356" width="60" height="34" rx="6" class="c-enl"/>
+<text x="510" y="377" class="t t-xs" text-anchor="middle">tipo 2</text>
+<rect x="540" y="356" width="150" height="34" rx="6" class="c-red"/>
+<text x="615" y="377" class="t t-xs" text-anchor="middle">datos 46–1500</text>
+<rect x="690" y="356" width="60" height="34" rx="6" class="c-enl"/>
+<text x="720" y="377" class="t t-xs" text-anchor="middle">CRC 4</text>
+<text x="30" y="412" class="t t-xs t-m" text-anchor="start">VID de 12 bits: 4.096 valores, de los cuales 0 y 4095 están reservados (4.094 VLAN útiles).</text>
+<text x="30" y="428" class="t t-xs t-m" text-anchor="start">La etiqueta agrega 4 bytes: la trama máxima pasa de 1.518 a 1.522 bytes.</text>
+</svg></div><figcaption><b>Dos VLAN sobre los mismos switches.</b> La VLAN 10 (equipos de la casa) y la VLAN 20 (invitados) comparten el cable troncal entre los dos switches, donde las tramas viajan con la etiqueta 802.1Q. Abajo, la trama con la etiqueta de 4 bytes: 0x8100, prioridad, bit de descarte y el VID de 12 bits.</figcaption></figure><div class="prose"><p>Una consecuencia importante: dos VLAN son <b>redes distintas</b>, y las tramas no cruzan entre ellas. Para que un equipo de la VLAN 10 hable con uno de la VLAN 20, el tráfico tiene que pasar por un <b>router</b> (capa 3), que es además donde se pueden poner reglas de seguridad. Cada VLAN suele ser también una subred IP distinta (capítulo 4). Un operador usa VLAN para separar los servicios de un mismo cliente (Internet, televisión, voz) sobre un mismo enlace.</p><p>El diseño clásico de una red local de empresa tiene tres niveles: <b>acceso</b> (donde se conectan los equipos), <b>distribución</b> (que reúne los switches de acceso y enruta entre VLAN) y <b>núcleo</b> (<i>core</i>, que transporta lo agregado a toda velocidad). Una red más pequeña junta distribución y núcleo en dos niveles. Dentro de cada nivel se puede usar STP para tolerar fallos, y la regla práctica es mantener los dominios de difusión pequeños.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar (FTTH, <i>fiber to the home</i>) de la región tenía una red de agregación de un barrio con switches conectados en anillo, para tener respaldo si un cable se cortaba. Un día, al reconectar un cable durante una reparación, todos los clientes de esa zona perdieron el servicio en segundos y los equipos del operador mostraban sus puertos al 100 % con tráfico que nadie había generado. Era una tormenta de difusión: el cable reconectado cerró un anillo en el que el STP estaba desactivado en uno de los switches, y las difusiones dieron vueltas. Se resolvió quitando el cable, y después se activó el árbol de expansión rápido en toda la zona y se configuró que los puertos hacia clientes no pudieran participar en él. Lo que enseña el caso: un bucle en la capa de enlace es peor que un enlace caído, porque no hay un contador que lo detenga.</p></div><div class="ml"><b>En la práctica</b><p><b>Un enlace redundante sin STP es una trampa.</b> Antes de agregar un cable «de respaldo» entre switches, comprueba que el árbol de expansión esté activo y quién es la raíz: si no lo has elegido tú, lo hará la dirección MAC más baja, y puede ser el switch más viejo y lejano. Pon prioridad baja en el switch que debe ser la raíz, y deja desactivado el STP en los puertos de acceso hacia equipos finales (con las protecciones que ofrece cada fabricante).</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un switch aprende dónde está cada dirección mirando el origen de las tramas que recibe; lo que no sabe, lo inunda. Esa sencillez funciona hasta que hay un bucle: sin contador de saltos, una difusión se multiplica sin fin, y por eso los switches calculan entre sí un árbol de expansión y bloquean los enlaces sobrantes. La capa de enlace, además, comprueba cada trama con un CRC y, si el medio es compartido, sigue reglas para turnarse (ALOHA aprovecha como mucho 37 %; escuchar antes de hablar y detectar colisiones lo mejora).</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué el ALOHA ranurado rinde el doble que el puro?</summary><p>Porque el tiempo en ranuras reduce la ventana en que dos tramas pueden chocar de dos tiempos de trama a uno: la probabilidad de éxito pasa de e^(−2G) a e^(−G) y el máximo, de 1/(2e) ≈ 0,184 a 1/e ≈ 0,368.</p></details><details><summary>Con 10 estaciones y p = 0,1, ¿cuánto vale el rendimiento del ALOHA ranurado y cuál sería el máximo con 10 estaciones?</summary><p>S = 10 · 0,1 · 0,9⁹ = 0,387. El máximo está en p = 1/N = 0,1, así que ya está en el óptimo.</p></details><details><summary>¿Por qué la trama Ethernet mínima mide 64 bytes?</summary><p>Porque el emisor debe seguir transmitiendo al menos 2τ (la ida y vuelta de la señal por el cable más largo) para detectar una colisión. 512 bits a 10 Mbps son 51,2 µs, y eso es el tiempo de ranura.</p></details><details><summary>El portátil quiere enviar a <code>203.0.113.10</code>. ¿Qué MAC pide por ARP?</summary><p>La de su puerta de enlace, <code>192.168.1.1</code>, es decir <code>02:00:00:00:00:01</code>. ARP solo resuelve direcciones de la red local; el servidor está en otra red.</p></details><details><summary>¿Por qué un bucle de switches puede tumbar la red y un bucle de routers no?</summary><p>Porque la trama Ethernet no tiene contador de saltos, y cada switch inunda las difusiones por todos los puertos: se multiplican sin fin. En IP, el TTL mata al paquete tras unos saltos.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el <i>jumbo frame</i> y por qué no se usa en Internet pese a que reduce las cabeceras?<small>Pista: busca «jumbo frames 9000 MTU path».</small></li><li>¿Cómo reparte un switch el tráfico entre varios cables paralelos con la agregación de enlaces (LACP, <i>Link Aggregation Control Protocol</i>)?<small>Pista: busca «IEEE 802.3ad LACP hash source destination».</small></li><li>¿Qué es el <i>port security</i> y cómo ayuda frente al desbordamiento de la tabla MAC?<small>Pista: busca «switch port security sticky MAC».</small></li><li>¿Qué es un <i>VLAN hopping</i> y por qué la VLAN nativa de un troncal es un riesgo?<small>Pista: busca «VLAN hopping double tagging native VLAN».</small></li><li>¿Qué es el ARP gratuito (<i>gratuitous ARP</i>) y para qué lo usa un equipo que acaba de arrancar o de cambiar de tarjeta?<small>Pista: busca «gratuitous ARP duplicate address detection».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://book.systemsapproach.org/direct.html" target="_blank" rel="noopener">Computer Networks: A Systems Approach, «Direct Links» <small>entramado, errores, CSMA y Ethernet, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc826" target="_blank" rel="noopener">RFC 826: An Ethernet Address Resolution Protocol <small>el ARP original, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Spanning_Tree_Protocol" target="_blank" rel="noopener">Spanning Tree Protocol <small>estados, costos, RSTP y el poema de Perlman, en inglés</small></a><a class="vid" href="https://www.wireshark.org/" target="_blank" rel="noopener">Wireshark <small>el analizador de paquetes gratuito de la práctica</small></a><a class="vid" href="https://aaramirez.github.io/telco/04-ethernet-y-switching.html" target="_blank" rel="noopener">Ethernet y switching, de Cómo funciona un telco <small>lo mismo con analogías y desde el operador</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="03-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const SLOTS=20000;let semilla=1;
+function nf(x,d){return Number(x).toFixed(d).replace('.',',');}
+function prng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const S=(N,p)=>N*p*Math.pow(1-p,N-1);
+function simular(N,p){
+  const r=prng(semilla*104729+N*31+Math.round(p*1000));
+  let ok=0,col=0,vac=0;const tira=[];
+  for(let s=0;s<SLOTS;s++){
+    let k=0;for(let i=0;i<N;i++)if(r()<p)k++;
+    if(k===0){vac++;if(s<150)tira.push(0);}else if(k===1){ok++;if(s<150)tira.push(1);}else{col++;if(s<150)tira.push(2);}
+  }
+  return{ok:ok/SLOTS,col:col/SLOTS,vac:vac/SLOTS,tira};
+}
+function dibujar(N,p,sim){
+  const GX=60,GY=200,GW=660,GH=150;
+  const X=u=>GX+u*GW,Y=s=>GY-s/0.5*GH;
+  let h='<text class="m" x="10" y="16">rendimiento S = Np(1−p)^(N−1) contra p</text>';
+  [0,.1,.2,.3,.4,.5].forEach(s=>{h+='<line class="eje" x1="'+GX+'" y1="'+Y(s)+'" x2="'+(GX+GW)+'" y2="'+Y(s)+'"/><text class="m" x="'+(GX-6)+'" y="'+(Y(s)+4)+'" text-anchor="end">'+nf(s,1)+'</text>';});
+  [0,.25,.5,.75,1].forEach(u=>{h+='<text class="m" x="'+X(u)+'" y="'+(GY+14)+'" text-anchor="middle">p = '+nf(u,2)+'</text>';});
+  h+='<line class="ref" x1="'+GX+'" y1="'+Y(Math.exp(-1))+'" x2="'+(GX+GW)+'" y2="'+Y(Math.exp(-1))+'"/><text class="m" x="'+(GX+GW)+'" y="'+(Y(Math.exp(-1))-4)+'" text-anchor="end">1/e ≈ 0,368</text>';
+  let pts='';for(let u=0;u<=1.0001;u+=0.01)pts+=X(u)+','+Y(S(N,u))+' ';
+  h+='<polyline class="teo" points="'+pts+'"/>';
+  h+='<circle class="tpt" cx="'+X(p)+'" cy="'+Y(S(N,p))+'" r="6"/><circle class="sim" cx="'+X(p)+'" cy="'+Y(sim.ok)+'" r="5"/>';
+  h+='<text class="m" x="'+(GX+GW)+'" y="'+(Y(0.5)+14)+'" text-anchor="end">curva y punto rosa: teoría · punto verde: simulación</text>';
+  const BY=262;
+  h+='<text class="m" x="10" y="'+(BY-8)+'">primeras 150 ranuras: verde = éxito, rosa = colisión, gris = vacía</text>';
+  sim.tira.forEach((t,i)=>{const x=GX+i*4.4,y=BY+Math.floor(0)*0;h+='<rect class="'+(t===1?'ok':t===2?'col':'vac')+'" x="'+x+'" y="'+BY+'" width="3.8" height="26" rx="1"/>';});
+  h+='<text class="m" x="10" y="'+(BY+56)+'">en las 20.000 ranuras:</text>';
+  const tot=[['éxitos',sim.ok,'ok'],['colisiones',sim.col,'col'],['vacías',sim.vac,'vac']];
+  tot.forEach((t,i)=>{const y=BY+70+i*22;h+='<rect class="'+t[2]+'" x="'+GX+'" y="'+y+'" width="'+Math.max(2,t[1]*500)+'" height="14" rx="2"/><text x="'+(GX+Math.max(2,t[1]*500)+8)+'" y="'+(y+11)+'">'+t[0]+' '+nf(t[1]*100,1)+' %</text>';});
+  $('#r3a-svg').innerHTML=h;
+}
+function calcular(){
+  const N=+$('#r3a-n').value,p=+$('#r3a-p').value/100;
+  $('#r3a-n-o').textContent=N;$('#r3a-p-o').textContent=nf(p,2);
+  const sim=simular(N,p),teo=S(N,p),opt=S(N,1/N);
+  dibujar(N,p,sim);
+  let m='Con N = '+N+' y p = '+nf(p,2)+': rendimiento teórico <b>'+nf(teo,3)+'</b>, simulado <b>'+nf(sim.ok,3)+'</b> (de cada 100 ranuras, '+nf(sim.ok*100,0)+' llevan una trama, '+nf(sim.col*100,0)+' se pierden en colisiones y '+nf(sim.vac*100,0)+' quedan vacías). El máximo para este N es <b>'+nf(opt,3)+'</b>, en p = 1/N = '+nf(1/N,2)+'. ';
+  if(p>2/N)m+='Con p tan alto hay demasiadas colisiones: las estaciones se estorban.';
+  else if(p<0.5/N)m+='Con p tan bajo casi todas las ranuras quedan vacías: se desperdicia el canal.';
+  else m+='Cerca de p = 1/N, en promedio transmite una estación por ranura: el equilibrio entre vacías y colisiones.';
+  $('#r3a-out').innerHTML='<span>'+m+'</span>';
+}
+['#r3a-n','#r3a-p'].forEach(s=>$(s).addEventListener('input',calcular));
+$('#r3a-sem').addEventListener('click',()=>{semilla++;calcular();});
+$('#r3a-opt').addEventListener('click',()=>{const N=+$('#r3a-n').value;$('#r3a-p').value=Math.max(1,Math.min(100,Math.round(100/N)));calcular();});
+calcular();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="03-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const SW={S1:{prio:4096,mac:'0a:01',x:380,y:80},S2:{prio:32768,mac:'0a:02',x:130,y:210},S3:{prio:32768,mac:'0a:03',x:630,y:210},S4:{prio:32768,mac:'0a:04',x:380,y:330}};
+const LINKS=[{id:'L1',a:'S1',b:'S2'},{id:'L2',a:'S1',b:'S3'},{id:'L3',a:'S3',b:'S4'},{id:'L4',a:'S2',b:'S4',extra:true}];
+const HOSTS={impresora:{sw:'S1',mac:':40',x:570,y:60,n:'impresora :40'},portatil:{sw:'S2',mac:':23',x:64,y:330,n:'portátil :23'},telefono:{sw:'S3',mac:':31',x:694,y:330,n:'teléfono :31'},router:{sw:'S4',mac:':01',x:580,y:395,n:'router :01'}};
+const COSTO=4,LIMITE=300;
+let tablas,copias={},roles={},ult=null;
+function reiniciar(){tablas={S1:{},S2:{},S3:{},S4:{}};copias={};ult=null;}
+function idSw(s){return SW[s].prio*1e6+parseInt(SW[s].mac.replace(':',''),16);}
+function enlaces(){return LINKS.filter(l=>!l.extra||$('#r3b-bucle').checked);}
+function calcularSTP(){
+  const ls=enlaces();roles={};
+  if(!$('#r3b-stp').checked)return null;
+  const nombres=Object.keys(SW);
+  const rz=nombres.reduce((a,b)=>idSw(a)<idSw(b)?a:b);
+  const costo={};nombres.forEach(n=>costo[n]=Infinity);costo[rz]=0;
+  let cambio=true;
+  while(cambio){cambio=false;ls.forEach(l=>{[[l.a,l.b],[l.b,l.a]].forEach(([x,y])=>{if(costo[x]+COSTO<costo[y]){costo[y]=costo[x]+COSTO;cambio=true;}});});}
+  const puertoRaiz={};
+  nombres.forEach(n=>{
+    if(n===rz)return;
+    let mejor=null;
+    ls.filter(l=>l.a===n||l.b===n).forEach(l=>{
+      const v=l.a===n?l.b:l.a;
+      if(costo[v]+COSTO===costo[n]&&(mejor===null||idSw(v)<idSw(mejor.v)))mejor={l:l.id,v};
+    });
+    puertoRaiz[n]=mejor.l;
+  });
+  ls.forEach(l=>{
+    const a=l.a,b=l.b;
+    const aDes=costo[a]<costo[b]||(costo[a]===costo[b]&&idSw(a)<idSw(b));
+    const [des,otro]=aDes?[a,b]:[b,a];
+    roles[des+'|'+l.id]='D';
+    roles[otro+'|'+l.id]=puertoRaiz[otro]===l.id?'R':'B';
+  });
+  return{rz,costo};
+}
+function activo(l){return roles[l.a+'|'+l.id]!=='B'&&roles[l.b+'|'+l.id]!=='B';}
+function enviar(orig,dest){
+  const ls=enlaces();copias={};
+  const recibe={};let tx=0,tormenta=false;
+  const cola=[{sw:HOSTS[orig].sw,de:'h:'+orig}];
+  const macO=HOSTS[orig].mac;
+  while(cola.length&&!tormenta){
+    const it=cola.shift();
+    tablas[it.sw][macO]=it.de;
+    let salidas;
+    const conocido=dest!=='difusion'?tablas[it.sw][HOSTS[dest].mac]:undefined;
+    if(conocido&&conocido!==it.de)salidas=[conocido];
+    else if(conocido)salidas=[];
+    else{
+      salidas=[];
+      Object.keys(HOSTS).forEach(h=>{if(HOSTS[h].sw===it.sw&&'h:'+h!==it.de)salidas.push('h:'+h);});
+      ls.forEach(l=>{if((l.a===it.sw||l.b===it.sw)&&'l:'+l.id!==it.de&&activo(l))salidas.push('l:'+l.id);});
+    }
+    for(const s of salidas){
+      if(s[0]==='h'){const h=s.slice(2);recibe[h]=(recibe[h]||0)+1;}
+      else{
+        const l=ls.find(x=>x.id===s.slice(2));
+        if(!activo(l))continue;
+        tx++;copias[l.id]=(copias[l.id]||0)+1;
+        if(tx>=LIMITE){tormenta=true;break;}
+        cola.push({sw:l.a===it.sw?l.b:l.a,de:'l:'+l.id});
+      }
+    }
+  }
+  ult={orig,dest,recibe,tx,tormenta};
+}
+function nombrePuerto(sw,p){
+  if(p[0]==='h')return HOSTS[p.slice(2)].n.split(' ')[0];
+  const l=LINKS.find(x=>x.id===p.slice(2));return '→'+(l.a===sw?l.b:l.a);
+}
+function dibujar(){
+  const ls=enlaces();let h='';
+  ls.forEach(l=>{
+    const a=SW[l.a],b=SW[l.b],act=activo(l);
+    h+='<line class="'+(act?'enl':'blo')+'" x1="'+a.x+'" y1="'+a.y+'" x2="'+b.x+'" y2="'+b.y+'"/>';
+    if(copias[l.id]){const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;h+='<text class="cop" x="'+(mx+(l.id==='L4'?-22:6))+'" y="'+(my-6)+'" font-size="13">×'+copias[l.id]+'</text>';}
+    if(!act){const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;h+='<text class="m" x="'+mx+'" y="'+(my+18)+'" text-anchor="middle">bloqueado por STP</text>';}
+  });
+  Object.keys(HOSTS).forEach(k=>{const o=HOSTS[k],s=SW[o.sw];h+='<line class="enl" style="stroke-width:1.5" x1="'+o.x+'" y1="'+o.y+'" x2="'+s.x+'" y2="'+s.y+'"/>';});
+  const info=calcularRolesVista();
+  Object.keys(SW).forEach(n=>{
+    const s=SW[n];
+    h+='<rect class="'+(info&&info.rz===n?'raiz':'sw')+'" x="'+(s.x-48)+'" y="'+(s.y-20)+'" width="96" height="40" rx="6"/><text x="'+s.x+'" y="'+(s.y-3)+'" text-anchor="middle" font-weight="700">'+n+(info&&info.rz===n?' (raíz)':'')+'</text><text class="m" x="'+s.x+'" y="'+(s.y+12)+'" text-anchor="middle">'+s.prio+'.'+s.mac+'</text>';
+  });
+  Object.keys(HOSTS).forEach(k=>{
+    const o=HOSTS[k];
+    const cl=ult&&ult.orig===k?'orig':(ult&&ult.recibe[k]?'dest':'');
+    h+='<rect class="ho '+cl+'" x="'+(o.x-52)+'" y="'+(o.y-14)+'" width="104" height="28" rx="6"/><text x="'+o.x+'" y="'+(o.y+4)+'" text-anchor="middle">'+o.n+'</text>';
+    if(ult&&ult.recibe[k])h+='<text class="cop" x="'+(o.x+54)+'" y="'+(o.y-12)+'" font-size="13">×'+ult.recibe[k]+'</text>';
+  });
+  Object.keys(roles).forEach(k=>{
+    const [n,id]=k.split('|'),l=LINKS.find(x=>x.id===id),otro=l.a===n?l.b:l.a,s=SW[n],t=SW[otro];
+    const dx=t.x-s.x,dy=t.y-s.y,L=Math.hypot(dx,dy),px=s.x+dx/L*68,py=s.y+dy/L*(Math.abs(dy)>Math.abs(dx)*0.5?34:26);
+    h+='<rect class="pr" x="'+(px-8)+'" y="'+(py-8)+'" width="16" height="16" rx="3"/><text x="'+px+'" y="'+(py+4)+'" text-anchor="middle" font-weight="700">'+roles[k]+'</text>';
+  });
+  $('#r3b-svg').innerHTML=h;
+}
+function calcularRolesVista(){return calcularSTP();}
+function tabla(){
+  let h='<tr>'+Object.keys(SW).map(n=>'<th>tabla de '+n+'</th>').join('')+'</tr><tr>';
+  Object.keys(SW).forEach(n=>{
+    const e=Object.keys(tablas[n]);
+    h+='<td>'+(e.length?e.map(m=>'02:00:00:00:00'+m+' → '+nombrePuerto(n,tablas[n][m])).join('<br>'):'(vacía)')+'</td>';
+  });
+  $('#r3b-tab').innerHTML=h+'</tr>';
+}
+function leer(msg){$('#r3b-out').innerHTML='<span>'+msg+'</span>';}
+function mensaje(){
+  if(!ult)return;
+  const u=ult,dn=u.dest==='difusion'?'difusión':HOSTS[u.dest].n;
+  let m='Trama de <b>'+HOSTS[u.orig].n+'</b> a <b>'+dn+'</b>: '+u.tx+' copias por los enlaces. ';
+  if(u.tormenta)m+='<span class="warn">Tormenta de difusión: la trama sigue dando vueltas por el bucle y se detuvo a las '+LIMITE+' copias; los switches cambian de parecer sobre dónde está cada equipo y la red entera se satura.</span> Activa STP.';
+  else{
+    const otros=Object.keys(u.recibe).filter(h=>h!==u.dest);
+    if(u.dest==='difusion')m+='Llegó a '+Object.keys(u.recibe).length+' equipos, como corresponde a una difusión.';
+    else if(otros.length)m+='El switch no conocía el destino y <b>inundó</b>: también la recibieron '+otros.map(h=>HOSTS[h].n).join(', ')+' (la ignoran, no es para ellos).';
+    else m+='El destino ya estaba en las tablas: la trama fue <b>solo</b> por el camino hasta él.';
+    if(u.recibe[u.dest]>1)m+=' El destino recibió '+u.recibe[u.dest]+' copias.';
+  }
+  if($('#r3b-stp').checked&&$('#r3b-bucle').checked)m+=' STP dejó el enlace S3–S4 bloqueado en el lado de S4: el bucle desapareció.';
+  leer(m);
+}
+function refrescar(){dibujar();tabla();mensaje();}
+function cambioTopologia(){reiniciar();calcularSTP();dibujar();tabla();leer('Cambió la topología: las tablas se vaciaron. Envía una trama.');}
+$('#r3b-env').addEventListener('click',()=>{calcularSTP();enviar($('#r3b-o').value,$('#r3b-d').value);refrescar();});
+$('#r3b-seq').addEventListener('click',()=>{
+  reiniciar();calcularSTP();enviar('portatil','router');const a=ult;enviar('router','portatil');const b=ult;enviar('portatil','router');
+  refrescar();leer('Tres tramas seguidas. 1.ª: tablas vacías, se inunda y todos los switches aprenden :23. 2.ª: la respuesta aprende :01 y va solo por el camino hasta :23 (la 1.ª llegó a '+Object.keys(a.recibe).length+' equipos; la 2.ª, a '+Object.keys(b.recibe).length+'). 3.ª: va solo por el camino. Mira las tablas.');
+});
+$('#r3b-vac').addEventListener('click',()=>{reiniciar();calcularSTP();dibujar();tabla();leer('Tablas vacías.');});
+$('#r3b-bucle').addEventListener('input',cambioTopologia);
+$('#r3b-stp').addEventListener('input',cambioTopologia);
+$('#r3b-o').addEventListener('input',()=>{if($('#r3b-o').value===$('#r3b-d').value)$('#r3b-d').value='difusion';});
+reiniciar();calcularSTP();dibujar();tabla();leer('Elige origen y destino y envía una trama, o prueba la secuencia.');
+})();
+</script>
+</body>
+</html>

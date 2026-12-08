@@ -1,0 +1,941 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Transporte confiable · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="transporte-confiable">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 07 DE 14</span><h1>Transporte confiable sobre una red que pierde</h1><p class="lede">La red de abajo hace lo que puede: a veces pierde un paquete, a veces lo duplica, a veces lo entrega tarde y fuera de orden. Y la aplicación quiere un mensaje que llegue una vez, completo y en su sitio. Este capítulo construye esa garantía desde cero sobre UDP, que no ofrece ninguna: números de secuencia, acuses, un temporizador, una ventana. Al final, el chat del curso gana su versión 2: mensajes que no se pierden, aunque la red sí.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>UDP: multiplexar por puerto y nada más</h2><div class="prose"><p>El capítulo 1 terminó con una promesa: el <i>socket</i> esconde todo lo que viene después. Aquí empieza lo que esconde. La <b>capa de transporte</b> (<i>transport layer</i>) toma el servicio de <b>IP</b> (<i>Internet Protocol</i>, protocolo de Internet), que entrega datagramas sueltos de un computador a otro sin garantías, y lo convierte en algo que una aplicación pueda usar. La versión más pequeña posible de ese trabajo es <b>UDP</b> (<i>User Datagram Protocol</i>, protocolo de datagramas de usuario), que Jon Postel definió en 1980 en el <b>RFC</b> (<i>Request for Comments</i>, «petición de comentarios», la serie de documentos que define los estándares de Internet) 768, en tres páginas.</p></div><div class="analogia"><b>Imagínalo así</b><p>Una oficina de correos entrega cartas a un edificio, pero el edificio tiene muchos inquilinos. IP lleva la carta hasta la puerta del edificio (la dirección IP). El número de apartamento (el <b>puerto</b>) dice cuál inquilino la recibe. UDP es el portero que solo mira el número de apartamento y deja la carta ahí, sin avisar al remitente de que llegó y sin garantizar que no se perdió en la calle.</p></div><div class="prose"><p>Eso es todo lo que hace UDP: <b>multiplexar</b> (<i>multiplexing</i>, juntar los datos de varias aplicaciones en una sola tubería) al enviar y <b>demultiplexar</b> (<i>demultiplexing</i>, repartirlos) al recibir, usando el puerto. Su cabecera mide 8 bytes y tiene cuatro campos de 16 bits: puerto de origen, puerto de destino, longitud y suma de verificación.</p></div><figure class="fig fig-esquema" id="07-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 458" style="min-width:760px" role="img" aria-label="Cabecera UDP y demultiplexación por puerto. Arriba, la cabecera de 8 bytes: puerto de origen, puerto de destino, longitud y suma de verificación, de 16 bits cada uno, con los valores de un datagrama del chat: origen 52311, destino 5051, longitud 15 (8 de cabecera, 3 de cabecera del chat y 4 de texto) y suma de verificación. Abajo, dos datagramas del extremo A (puerto 52311) y del extremo B (puerto 40177) llegan a la dirección 203.0.113.10; el campo protocolo de IP vale 17 y el puerto de destino 5051 los entrega al mismo socket del servidor del chat, porque UDP solo mira el destino. Las direcciones y los puertos son los de cada extremo antes del NAT." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a07a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a07a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a07a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a07a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a07a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">CABECERA UDP Y ENTREGA POR PUERTO</text>
+<text x="90" y="54" class="t t-xs t-m" text-anchor="start">0</text>
+<text x="810" y="54" class="t t-xs t-m" text-anchor="end">31 (bits)</text>
+<rect x="90" y="60" width="360" height="46" rx="6" class="c-tra"/>
+<text x="270" y="80" class="t t-s t-b" text-anchor="middle">Puerto de origen</text>
+<text x="270" y="97" class="t t-xs t-mono" text-anchor="middle">52311</text>
+<rect x="450" y="60" width="360" height="46" rx="6" class="c-tra"/>
+<text x="630" y="80" class="t t-s t-b" text-anchor="middle">Puerto de destino</text>
+<text x="630" y="97" class="t t-xs t-mono" text-anchor="middle">5051</text>
+<rect x="90" y="106" width="360" height="46" rx="6" class="c-tra"/>
+<text x="270" y="126" class="t t-s t-b" text-anchor="middle">Longitud (cabecera + datos)</text>
+<text x="270" y="143" class="t t-xs t-mono" text-anchor="middle">15 bytes</text>
+<rect x="450" y="106" width="360" height="46" rx="6" class="c-tra"/>
+<text x="630" y="126" class="t t-s t-b" text-anchor="middle">Suma de verificación</text>
+<text x="630" y="143" class="t t-xs t-mono" text-anchor="middle">16 bits</text>
+<rect x="90" y="152" width="720" height="40" rx="6" class="c-apl"/>
+<text x="450" y="176" class="t t-s t-b" text-anchor="middle">Datos de la aplicación (en el chat v2: 3 bytes de cabecera propia + el texto)</text>
+<text x="80" y="88" class="t t-xs t-b k-tra" text-anchor="end">8 bytes</text>
+<rect x="40" y="240" width="150" height="56" rx="6" class="d-casa"/>
+<text x="115" y="265" class="t t-s t-b" text-anchor="middle">Extremo A</text>
+<text x="115" y="280" class="t t-xs t-m" text-anchor="middle">192.168.1.23:52311</text>
+<rect x="40" y="330" width="150" height="56" rx="6" class="d-casa"/>
+<text x="115" y="355" class="t t-s t-b" text-anchor="middle">Extremo B</text>
+<text x="115" y="370" class="t t-xs t-m" text-anchor="middle">teléfono, :40177</text>
+<rect x="300" y="270" width="150" height="86" rx="6" class="d-inet"/>
+<text x="375" y="310" class="t t-s t-b" text-anchor="middle">Internet</text>
+<text x="375" y="325" class="t t-xs t-m" text-anchor="middle">IP: protocolo = 17</text>
+<rect x="560" y="234" width="300" height="170" rx="6" class="d-sis"/>
+<text x="710" y="254" class="t t-s t-b k-sis" text-anchor="middle">203.0.113.10 · servidor del chat</text>
+<rect x="590" y="270" width="110" height="40" rx="6" class="c-tra"/>
+<text x="645" y="294" class="t t-s t-b" text-anchor="middle">UDP 5051</text>
+<rect x="590" y="322" width="110" height="40" rx="6" class="caja"/>
+<text x="645" y="346" class="t t-s t-b" text-anchor="middle">UDP 53</text>
+<rect x="730" y="270" width="110" height="92" rx="6" class="c-apl"/>
+<text x="785" y="306" class="t t-s t-b" text-anchor="middle">Un socket</text>
+<text x="785" y="322" class="t t-xs t-mono" text-anchor="middle">UDP 5051</text>
+<text x="785" y="338" class="t t-xs t-m" text-anchor="middle">recibe de todos</text>
+<line x1="190" y1="268" x2="298" y2="302" class="ln s-tra" marker-end="url(#a07a-tra)" style="stroke-width:1.8"/>
+<line x1="190" y1="358" x2="298" y2="324" class="ln s-tra" marker-end="url(#a07a-tra)" style="stroke-width:1.8"/>
+<line x1="450" y1="313" x2="588" y2="290" class="ln s-tra" marker-end="url(#a07a-tra)" style="stroke-width:1.8"/>
+<line x1="700" y1="290" x2="728" y2="306" class="ln s-tra" marker-end="url(#a07a-tra)" style="stroke-width:1.8"/>
+<text x="245" y="338" class="t t-xs t-mono" text-anchor="middle">→ 203.0.113.10:5051</text>
+<text x="520" y="340" class="t t-xs t-m" text-anchor="middle">la clave es solo el</text>
+<text x="520" y="354" class="t t-xs t-m" text-anchor="middle">puerto de destino</text>
+<text x="450" y="420" class="t t-xs t-m" text-anchor="middle">Con TCP cada pareja (IP y puerto de origen, IP y puerto de destino) tendría su propio socket; con UDP todos comparten uno.</text>
+<text x="450" y="440" class="t t-xs t-m" text-anchor="middle">Direcciones y puertos de cada extremo antes del NAT (traducción de direcciones) del operador: el servidor verá otros.</text>
+</svg></div><figcaption><b>La cabecera UDP y la entrega por puerto.</b> Arriba, los cuatro campos de 16 bits, con los valores de un datagrama del chat: el extremo A (puerto de origen 52311) escribe «hola» al puerto 5051. La longitud es 15: 8 de la cabecera UDP, 3 de la cabecera propia del chat (que se explica al final del capítulo) y 4 del texto. Abajo, A y B envían al mismo <code>203.0.113.10:5051</code> (las direcciones y los puertos son los de cada extremo antes del <b>NAT</b>, <i>Network Address Translation</i>, traducción de direcciones de red, que el operador aplica en el camino); el campo «protocolo» de IP (17 para UDP) manda el datagrama a UDP, y el puerto de destino lo lleva a un único <i>socket</i>, que recibe de todos. Con <b>TCP</b> (<i>Transmission Control Protocol</i>, protocolo de control de transmisión, el transporte con conexiones del capítulo siguiente) cada pareja de extremos tendría su propio <i>socket</i>.</figcaption></figure><div class="prose"><p>Dos detalles de diseño importan. Primero, un <i>socket</i> UDP se identifica <b>solo por la dirección y el puerto de destino</b>: el servidor del chat tiene un único <i>socket</i> y le llegan datagramas de todos los clientes, y es la aplicación la que debe distinguir quién es quién mirando de dónde vino cada uno (<code>recvfrom</code> devuelve esa dirección). En TCP, en cambio, cada conexión es una pareja de extremos y tiene su propio <i>socket</i>. Segundo, UDP <b>conserva los límites de los mensajes</b>: si envías 100 bytes y luego 50, el receptor recibe un datagrama de 100 y otro de 50, nunca 150 juntos. TCP es un flujo de bytes y no los conserva; lo verás en el capítulo siguiente.</p><h3>La suma de verificación</h3><p>El campo de <b>suma de verificación</b> (<i>checksum</i>) detecta datagramas dañados en el camino. Se calcula al estilo de Internet: se parte el contenido en palabras de 16 bits, se suman con <b>acarreo circular</b> (el acarreo que sale por la izquierda se suma de nuevo por la derecha, aritmética de complemento a uno) y se envía el complemento del resultado. El receptor suma todo, incluida la suma de verificación, y debe obtener cero:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">def suma_internet(palabras):</span>
+<span class="ln">    s = 0</span>
+<span class="ln">    for w in palabras:</span>
+<span class="ln">        s += w</span>
+<span class="ln">        s = (s &amp; 0xFFFF) + (s &gt;&gt; 16)   # el acarreo vuelve a entrar</span>
+<span class="ln">    return ~s &amp; 0xFFFF</span>
+<span class="ln"></span>
+<span class="ln">c = suma_internet([0x1234, 0xABCD, 0x0F0F])</span>
+<span class="ln">print(hex(c))                                             # 0x32ef</span>
+<span class="ln">print(hex(suma_internet([0x1234, 0xABCD, 0x0F0F, c])))    # 0x0: llegó íntegro</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>UDP incluye en la cuenta una <b>pseudo-cabecera</b> con las direcciones IP de origen y destino y el número de protocolo, para detectar un datagrama entregado al computador equivocado. En <b>IPv4</b> (<i>Internet Protocol version 4</i>, la versión de direcciones de 32 bits) la suma es opcional (cero significa «no la calculé»); en <b>IPv6</b> (<i>Internet Protocol version 6</i>, la versión de direcciones de 128 bits) es obligatoria, porque IPv6 quitó la suma de verificación de su propia cabecera. Es una defensa débil, hecha para ser barata: dos errores que se compensan pasan sin ser vistos. La matemática de los códigos que detectan y corrigen errores, como el <b>CRC</b> (<i>Cyclic Redundancy Check</i>, comprobación de redundancia cíclica) y el código de <b>Hamming</b> (que además corrige), está en <a href="https://aaramirez.github.io/teoria-de-la-informacion/temario.html" target="_blank" rel="noopener">Teoría de la información</a>; la capa de enlace ya usa un CRC en cada trama, como viste en <a href="03-enlace-y-ethernet.html">Enlace y Ethernet</a>.</p><p>¿Para qué sirve entonces un protocolo que no promete nada? Para todo lo que prefiere controlar la confiabilidad por su cuenta o no la necesita: consultas <b>DNS</b> (<i>Domain Name System</i>, sistema de nombres de dominio) de un solo datagrama (<a href="11-dns-a-fondo.html">DNS a fondo</a>), voz y video en tiempo real, juegos, y <b>QUIC</b> (<i>Quick UDP Internet Connections</i> en su origen; hoy es solo un nombre), que reconstruye sobre UDP un transporte completo (<a href="10-quic-y-http-por-debajo.html">QUIC y HTTP por debajo</a>). Una voz que llega tarde ya no sirve; retransmitirla sería peor que perderla. La explicación del transporte con analogías, sin código, está en <a href="https://aaramirez.github.io/telco/07-transporte.html" target="_blank" rel="noopener">Cómo funciona un telco</a>.</p></div></section>
+<section><h2>Construir la confiabilidad: acuses, temporizadores y números de secuencia</h2><div class="prose"><p>Supón que el servidor del chat debe recibir cada mensaje del extremo A exactamente una vez y en orden, pero lo único que tiene debajo es UDP. El problema se llama <b>transferencia confiable de datos</b> (<i>reliable data transfer</i>, <i>rdt</i>) y es uno de los problemas centrales de las redes. Se resuelve con tres piezas, y cada una existe porque la anterior no basta.</p></div><div class="analogia"><b>Imagínalo así</b><p>Mandas un paquete por mensajería a una oficina. Si no te confirman la entrega, no sabes si llegó. Pides <b>acuse de recibo</b>. Si el acuse no llega en una semana, <b>vuelves a mandar</b> el paquete (un temporizador). Pero ahora la oficina podría recibir dos paquetes iguales: si el acuse se perdió, el primero sí había llegado. Para no tratar la copia como un pedido nuevo, <b>numeras</b> cada paquete, y la oficina descarta el número que ya recibió.</p></div><div class="prose"><p>Las tres piezas, entonces:</p><ul><li><b>Acuse de recibo</b> (<i>acknowledgment</i>, ACK): el receptor avisa que un paquete llegó. Sin él, el emisor no sabe nada.</li><li><b>Temporizador</b> (<i>timer</i>) y <b>retransmisión</b>: si el ACK no llega a tiempo, el emisor supone que algo se perdió y reenvía. El plazo debe ser mayor que un viaje de ida y vuelta (<i>round-trip time</i>, RTT); cómo elegirlo bien es tema del capítulo de <a href="08-tcp.html">TCP</a>.</li><li><b>Número de secuencia</b> (<i>sequence number</i>): una etiqueta en cada paquete que permite al receptor distinguir uno nuevo de una copia, y ordenar lo que llega.</li></ul><p>Esta construcción supone que el canal puede perder y duplicar paquetes, pero no entregar uno dañado sin que se note (para eso está la suma de verificación, que convierte un paquete dañado en un paquete perdido) ni inventar paquetes. Un canal que además puede entregar uno viejo de hace un minuto exige más cuidado, y lo verás en la sección del tamaño de la ventana.</p><p>El protocolo más simple que usa las tres piezas es <b>parar y esperar</b> (<i>stop-and-wait</i>). El emisor manda un paquete con su número, arranca el temporizador y espera. Si llega el ACK de ese número, manda el siguiente. Si el temporizador vence, reenvía el mismo. El receptor confirma todo lo que recibe, incluso los duplicados, pero solo entrega a la aplicación lo nuevo. Con números de secuencia de un solo bit (0 y 1, alternados) basta: ese protocolo se llama del <b>bit alternante</b> (<i>alternating-bit protocol</i>) y se describió en 1969.</p></div><figure class="fig fig-flujo" id="07-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 470" style="min-width:820px" role="img" aria-label="Cuatro escenarios de parar y esperar en diagramas de espacio y tiempo, con el emisor a la izquierda y el receptor a la derecha. Primero, sin pérdida: DATOS 0, ACK 0, DATOS 1, ACK 1. Segundo, se pierde el DATOS 0: vence el temporizador y se retransmite el mismo DATOS 0. Tercero, se pierde el ACK 0: el emisor retransmite DATOS 0, el receptor lo reconoce como duplicado, lo descarta y vuelve a enviar ACK 0. Cuarto, el temporizador vence antes de tiempo: el emisor retransmite DATOS 0 aunque nada se perdió y el receptor descarta el duplicado." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a07b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a07b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a07b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a07b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a07b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">PARAR Y ESPERAR: QUÉ PASA EN CADA ESCENARIO</text>
+<text x="130" y="50" class="t t-s t-b" text-anchor="middle">a) Sin pérdida</text>
+<text x="55" y="72" class="t t-xs t-m" text-anchor="middle">Emisor</text>
+<text x="205" y="72" class="t t-xs t-m" text-anchor="middle">Receptor</text>
+<line x1="55" y1="78" x2="55" y2="440" class="vida"/>
+<line x1="205" y1="78" x2="205" y2="440" class="vida"/>
+<line x1="55" y1="100" x2="205" y2="138" class="ln s-tra" marker-end="url(#a07b-tra)" style="stroke-width:1.8"/>
+<text x="130" y="107" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 0</text>
+<line x1="205" y1="140" x2="55" y2="178" class="ln s-enl" marker-end="url(#a07b-enl)" style="stroke-width:1.8"/>
+<text x="130" y="174" class="t t-xs t-b k-enl" text-anchor="middle">ACK 0</text>
+<line x1="55" y1="200" x2="205" y2="238" class="ln s-tra" marker-end="url(#a07b-tra)" style="stroke-width:1.8"/>
+<text x="130" y="207" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 1</text>
+<line x1="205" y1="240" x2="55" y2="278" class="ln s-enl" marker-end="url(#a07b-enl)" style="stroke-width:1.8"/>
+<text x="130" y="274" class="t t-xs t-b k-enl" text-anchor="middle">ACK 1</text>
+<text x="130" y="300" class="t t-xs t-m" text-anchor="middle">cada mensaje cuesta un RTT</text>
+<text x="365" y="50" class="t t-s t-b" text-anchor="middle">b) Se pierde el DATOS</text>
+<text x="290" y="72" class="t t-xs t-m" text-anchor="middle">Emisor</text>
+<text x="440" y="72" class="t t-xs t-m" text-anchor="middle">Receptor</text>
+<line x1="290" y1="78" x2="290" y2="440" class="vida"/>
+<line x1="440" y1="78" x2="440" y2="440" class="vida"/>
+<line x1="290" y1="100" x2="383" y2="123.56" class="ln s-tra" style="stroke-width:1.8"/>
+<line x1="377" y1="117.56" x2="389" y2="129.56" class="ln s-apl" style="stroke-width:2.4"/>
+<line x1="377" y1="129.56" x2="389" y2="117.56" class="ln s-apl" style="stroke-width:2.4"/>
+<text x="365" y="107" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 0</text>
+<text x="284" y="160" class="t t-xs k-apl" text-anchor="end">vence</text>
+<line x1="290" y1="180" x2="440" y2="218" class="ln s-tra ln-d" marker-end="url(#a07b-tra)" style="stroke-width:1.8"/>
+<text x="365" y="187" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 0</text>
+<line x1="440" y1="222" x2="290" y2="260" class="ln s-enl" marker-end="url(#a07b-enl)" style="stroke-width:1.8"/>
+<text x="365" y="256" class="t t-xs t-b k-enl" text-anchor="middle">ACK 0</text>
+<line x1="290" y1="280" x2="440" y2="318" class="ln s-tra" marker-end="url(#a07b-tra)" style="stroke-width:1.8"/>
+<text x="365" y="287" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 1</text>
+<line x1="440" y1="320" x2="290" y2="358" class="ln s-enl" marker-end="url(#a07b-enl)" style="stroke-width:1.8"/>
+<text x="365" y="354" class="t t-xs t-b k-enl" text-anchor="middle">ACK 1</text>
+<text x="365" y="380" class="t t-xs t-m" text-anchor="middle">reenvía lo mismo, con el mismo número</text>
+<text x="600" y="50" class="t t-s t-b" text-anchor="middle">c) Se pierde el ACK</text>
+<text x="525" y="72" class="t t-xs t-m" text-anchor="middle">Emisor</text>
+<text x="675" y="72" class="t t-xs t-m" text-anchor="middle">Receptor</text>
+<line x1="525" y1="78" x2="525" y2="440" class="vida"/>
+<line x1="675" y1="78" x2="675" y2="440" class="vida"/>
+<line x1="525" y1="100" x2="675" y2="138" class="ln s-tra" marker-end="url(#a07b-tra)" style="stroke-width:1.8"/>
+<text x="600" y="107" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 0</text>
+<line x1="675" y1="140" x2="582" y2="163.56" class="ln s-enl" style="stroke-width:1.8"/>
+<line x1="576" y1="157.56" x2="588" y2="169.56" class="ln s-apl" style="stroke-width:2.4"/>
+<line x1="576" y1="169.56" x2="588" y2="157.56" class="ln s-apl" style="stroke-width:2.4"/>
+<text x="600" y="174" class="t t-xs t-b k-enl" text-anchor="middle">ACK 0</text>
+<text x="519" y="190" class="t t-xs k-apl" text-anchor="end">vence</text>
+<line x1="525" y1="210" x2="675" y2="248" class="ln s-tra ln-d" marker-end="url(#a07b-tra)" style="stroke-width:1.8"/>
+<text x="600" y="217" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 0</text>
+<text x="675" y="270" class="t t-xs k-apl" text-anchor="middle">duplicado:</text>
+<text x="675" y="283" class="t t-xs k-apl" text-anchor="middle">lo descarta</text>
+<line x1="675" y1="300" x2="525" y2="338" class="ln s-enl" marker-end="url(#a07b-enl)" style="stroke-width:1.8"/>
+<text x="600" y="334" class="t t-xs t-b k-enl" text-anchor="middle">ACK 0</text>
+<line x1="525" y1="360" x2="675" y2="398" class="ln s-tra" marker-end="url(#a07b-tra)" style="stroke-width:1.8"/>
+<text x="600" y="367" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 1</text>
+<line x1="675" y1="400" x2="525" y2="438" class="ln s-enl" marker-end="url(#a07b-enl)" style="stroke-width:1.8"/>
+<text x="600" y="434" class="t t-xs t-b k-enl" text-anchor="middle">ACK 1</text>
+<text x="600" y="425" class="t t-xs t-m" text-anchor="middle">el número distingue el duplicado</text>
+<text x="835" y="50" class="t t-s t-b" text-anchor="middle">d) Temporizador prematuro</text>
+<text x="760" y="72" class="t t-xs t-m" text-anchor="middle">Emisor</text>
+<text x="910" y="72" class="t t-xs t-m" text-anchor="middle">Receptor</text>
+<line x1="760" y1="78" x2="760" y2="440" class="vida"/>
+<line x1="910" y1="78" x2="910" y2="440" class="vida"/>
+<line x1="760" y1="100" x2="910" y2="138" class="ln s-tra" marker-end="url(#a07b-tra)" style="stroke-width:1.8"/>
+<text x="835" y="107" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 0</text>
+<text x="754" y="160" class="t t-xs k-apl" text-anchor="end">vence</text>
+<line x1="760" y1="170" x2="910" y2="208" class="ln s-tra ln-d" marker-end="url(#a07b-tra)" style="stroke-width:1.8"/>
+<text x="835" y="177" class="t t-xs t-b k-tra" text-anchor="middle">DATOS 0</text>
+<line x1="910" y1="140" x2="760" y2="178" class="ln s-enl" marker-end="url(#a07b-enl)" style="stroke-width:1.8"/>
+<text x="835" y="174" class="t t-xs t-b k-enl" text-anchor="middle">ACK 0</text>
+<text x="910" y="252" class="t t-xs k-apl" text-anchor="middle">duplicado:</text>
+<text x="910" y="265" class="t t-xs k-apl" text-anchor="middle">lo descarta</text>
+<line x1="910" y1="212" x2="760" y2="250" class="ln s-enl" marker-end="url(#a07b-enl)" style="stroke-width:1.8"/>
+<text x="835" y="246" class="t t-xs t-b k-enl" text-anchor="middle">ACK 0</text>
+<text x="835" y="330" class="t t-xs t-m" text-anchor="middle">nada se perdió, el plazo fue corto</text>
+</svg></div><figcaption><b>Parar y esperar, en cuatro escenarios.</b> Cada panel es un diagrama de espacio y tiempo: el emisor a la izquierda, el receptor a la derecha, el tiempo hacia abajo. a) Sin pérdida, cada paquete cuesta un viaje de ida y vuelta. b) Si se pierde el DATOS, el temporizador vence y el mismo paquete se retransmite (línea punteada). c) Si se pierde el ACK, el emisor retransmite, pero el receptor ve el número que ya entregó, descarta el duplicado y vuelve a confirmar. d) Si el temporizador vence demasiado pronto, no se pierde nada, pero llega un duplicado que el número de secuencia permite descartar.</figcaption></figure><div class="prose"><p>Los cuatro escenarios son los que hay que pensar para cualquier protocolo confiable: ida perdida, vuelta perdida y un temporizador impaciente. El tercero y el cuarto se ven idénticos desde el emisor (vence el plazo, retransmite) y por eso el receptor necesita los números: sin ellos, el duplicado del caso c) se entregaría dos veces.</p></div></section>
+<section><h2>Parar y esperar y su utilización: por qué es lento en un enlace largo</h2><div class="prose"><p>Parar y esperar es correcto, pero tiene un problema de rendimiento que no se nota en una red local y es devastador en una larga. Sea un enlace de velocidad <b>R</b> (bits por segundo), paquetes de <b>L</b> bits y un tiempo de ida y vuelta RTT. Transmitir un paquete tarda <b>L/R</b>. Después el emisor espera el ACK, y el ciclo completo dura RTT + L/R. La fracción del tiempo que el emisor está ocupado es la <b>utilización</b> (<i>utilization</i>): <code>U = (L/R) / (RTT + L/R)</code>. Con los números del curso:</p><div class="tbl"><table><thead><tr><th>Enlace</th><th>R</th><th>L</th><th>L/R</th><th>RTT</th><th>Utilización</th><th>Para llenar el enlace</th></tr></thead><tbody><tr><td>Satélite</td><td>10 Mbps</td><td>1.250 B</td><td>1 ms</td><td>600 ms</td><td>1/601 ≈ <b>0,17 %</b></td><td>601 paquetes en vuelo</td></tr><tr><td>Fibra entre ciudades</td><td>1 Gbps</td><td>1.500 B</td><td>12 µs</td><td>30 ms</td><td><b>0,04 %</b></td><td>2.501 paquetes en vuelo</td></tr></tbody></table></div><p>El satélite del ejemplo es geoestacionario: la señal sube y baja unos 36.000 km en cada sentido y el RTT ronda los 600 ms. El emisor usa un 0,17 % del enlace: de 10 Mbps, unos <b>17 kbps</b>. La fibra de 1 Gbps entre dos ciudades con 30 ms de RTT es peor en términos relativos: <b>0,04 %</b>, unos 0,4 Mbps de un gigabit. Lo que importa no es la capacidad del enlace sino el producto entre ella y el retardo: el <b>producto ancho de banda por retardo</b> (<i>bandwidth-delay product</i>, BDP), los bits que caben «en vuelo» dentro del enlace, que ya calculaste en <a href="02-capas-y-medidas.html">Capas y medidas</a>. Comprar un enlace más rápido no ayuda a un emisor que se pasa el tiempo esperando.</p></div><figure class="fig fig-comparacion" id="07-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:760px" role="img" aria-label="Utilización del emisor en un enlace satelital de 10 Mbps con paquetes de 1.250 bytes y RTT de 600 ms. Con parar y esperar, en cada ciclo de 601 ms el emisor transmite 1 ms y espera 600 ms: utilización 1 entre 601, cerca de 0,17 por ciento. Con una ventana de 601 paquetes en vuelo, el emisor transmite sin parar y la utilización es 100 por ciento. Abajo, el mismo cálculo para fibra a 1 Gbps con paquetes de 1.500 bytes y RTT de 30 ms: 0,04 por ciento y ventana de 2.501." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a07c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a07c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a07c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a07c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a07c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">POR QUÉ PARAR Y ESPERAR NO SIRVE EN UN ENLACE LARGO</text>
+<text x="148" y="76" class="t t-s t-b" text-anchor="end">Parar y esperar</text>
+<text x="148" y="92" class="t t-xs t-m" text-anchor="end">ventana de 1</text>
+<rect x="160" y="60" width="700" height="38" rx="6" class="caja"/>
+<rect x="160" y="60" width="4" height="38" rx="1" class="c-tra"/>
+<text x="510" y="84" class="t t-s t-m" text-anchor="middle">espera el ACK: el enlace está vacío 600 de cada 601 ms</text>
+<text x="160" y="116" class="t t-xs k-tra" text-anchor="start">1 ms transmite</text>
+<text x="860" y="116" class="t t-xs t-m" text-anchor="end">601 ms</text>
+<text x="148" y="176" class="t t-s t-b" text-anchor="end">Ventana de 601</text>
+<text x="148" y="192" class="t t-xs t-m" text-anchor="end">paquetes en vuelo</text>
+<rect x="160" y="158" width="700" height="38" rx="6" class="c-tra"/>
+<line x1="177.5" y1="158" x2="177.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="195" y1="158" x2="195" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="212.5" y1="158" x2="212.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="230" y1="158" x2="230" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="247.5" y1="158" x2="247.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="265" y1="158" x2="265" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="282.5" y1="158" x2="282.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="300" y1="158" x2="300" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="317.5" y1="158" x2="317.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="335" y1="158" x2="335" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="352.5" y1="158" x2="352.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="370" y1="158" x2="370" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="387.5" y1="158" x2="387.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="405" y1="158" x2="405" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="422.5" y1="158" x2="422.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="440" y1="158" x2="440" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="457.5" y1="158" x2="457.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="475" y1="158" x2="475" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="492.5" y1="158" x2="492.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="510" y1="158" x2="510" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="527.5" y1="158" x2="527.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="545" y1="158" x2="545" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="562.5" y1="158" x2="562.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="580" y1="158" x2="580" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="597.5" y1="158" x2="597.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="615" y1="158" x2="615" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="632.5" y1="158" x2="632.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="650" y1="158" x2="650" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="667.5" y1="158" x2="667.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="685" y1="158" x2="685" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="702.5" y1="158" x2="702.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="720" y1="158" x2="720" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="737.5" y1="158" x2="737.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="755" y1="158" x2="755" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="772.5" y1="158" x2="772.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="790" y1="158" x2="790" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="807.5" y1="158" x2="807.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="825" y1="158" x2="825" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<line x1="842.5" y1="158" x2="842.5" y2="196" class="ln s-tra" style="stroke-width:0.6"/>
+<text x="510" y="182" class="t t-s t-b" text-anchor="middle">paquetes consecutivos: el primer ACK llega justo cuando sale el último</text>
+<text x="160" y="214" class="t t-xs t-m" text-anchor="start">t = 0</text>
+<text x="860" y="214" class="t t-xs t-m" text-anchor="end">t = 601 ms</text>
+<text x="450" y="260" class="t t-b" text-anchor="middle">Utilización = (W · L/R) / (RTT + L/R)</text>
+<rect x="60" y="280" width="380" height="90" rx="6" class="d-sis"/>
+<rect x="460" y="280" width="380" height="90" rx="6" class="d-inet"/>
+<text x="250" y="302" class="t t-s t-b k-sis" text-anchor="middle">Satélite · 10 Mbps · 1.250 B · RTT 600 ms</text>
+<text x="250" y="324" class="t t-s t-mono" text-anchor="middle">L/R = 1 ms · U = 1/601 ≈ 0,17 %</text>
+<text x="250" y="344" class="t t-s t-mono" text-anchor="middle">para llenar el enlace: W = 601</text>
+<text x="650" y="302" class="t t-s t-b k-inet" text-anchor="middle">Fibra · 1 Gbps · 1.500 B · RTT 30 ms</text>
+<text x="650" y="324" class="t t-s t-mono" text-anchor="middle">L/R = 12 µs · U ≈ 0,04 %</text>
+<text x="650" y="344" class="t t-s t-mono" text-anchor="middle">para llenar el enlace: W = 2.501</text>
+</svg></div><figcaption><b>Utilización con y sin ventana.</b> Arriba, parar y esperar en el satélite: en cada ciclo de 601 ms el emisor transmite 1 ms y espera 600. Abajo, con 601 paquetes en vuelo, el primer ACK llega justo cuando sale el último paquete de la ventana y la línea no se detiene. Los dos recuadros comparan el satélite y la fibra con la misma fórmula.</figcaption></figure><div class="lab" id="07-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Utilización del emisor: la fórmula y el simulador, para un enlace satelital y para fibra</h3></div><p class="hint">Pulsa «Satélite» y mira 0,17 % con ventana 1. Después pulsa «W que llena el enlace» y comprueba que la utilización pasa al 100 % con 601 paquetes en vuelo. Pulsa primero «W = 1 (parar y esperar)» y luego baja el RTT de 600 a 20 ms: mira cuánto mejora parar y esperar sin tocar el ancho de banda; vuelve a 600 y sube el ancho de banda a 1 Gbps: la utilización cae. La barra muestra cuándo el emisor transmite y cuándo espera, y el simulador y la fórmula dan el mismo número.</p><style>
+[id="07-lab-2"] .r7b-fila{display:grid;grid-template-columns:minmax(110px,150px) 1fr;gap:10px;align-items:center;font:500 .86rem var(--f-display)}
+[id="07-lab-2"] .r7b-pista{position:relative;height:30px;border-radius:6px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+[id="07-lab-2"] .r7b-pista i{position:absolute;top:0;bottom:0;background:var(--c-tra);min-width:2px}
+[id="07-lab-2"] .r7b-esc{display:flex;justify-content:space-between;font:500 .72rem var(--f-mono);color:var(--muted);margin-left:calc(min(150px,30%) + 10px)}
+[id="07-lab-2"] .r7b-grande{font:700 1.5rem var(--f-display);color:var(--accent)}
+[id="07-lab-2"] .r7b-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+[id="07-lab-2"] .r7b-datos div{background:var(--paper);border-radius:8px;padding:8px 10px;font:500 .8rem var(--f-display);color:var(--muted)}
+[id="07-lab-2"] .r7b-datos b{display:block;font:600 1rem var(--f-mono);color:var(--ink);font-variant-numeric:tabular-nums}
+[id="07-lab-2"] .r7b-w input{width:7em;font:600 .9rem var(--f-mono);padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+@media (prefers-reduced-motion: reduce){[id="07-lab-2"] *{transition:none!important}}
+</style>
+<div class="btns" role="group" aria-label="Ejemplos del curso">
+  <button type="button" id="r7b-sat">Satélite: 10 Mbps, 1.250 B, RTT 600 ms</button>
+  <button type="button" id="r7b-fib">Fibra: 1 Gbps, 1.500 B, RTT 30 ms</button>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="r7b-r">Ancho de banda del enlace</label><output id="r7b-r-o"></output><input type="range" id="r7b-r" min="0" max="40" step="1" value="10"></div>
+  <div class="ctl"><label for="r7b-l">Tamaño del paquete</label><output id="r7b-l-o"></output><input type="range" id="r7b-l" min="100" max="9000" step="10" value="1250"></div>
+  <div class="ctl"><label for="r7b-rtt">Tiempo de ida y vuelta (RTT)</label><output id="r7b-rtt-o"></output><input type="range" id="r7b-rtt" min="1" max="1000" step="1" value="600"></div>
+</div>
+<div class="btns r7b-w" role="group" aria-label="Ventana">
+  <label for="r7b-w">Ventana del emisor (paquetes en vuelo)</label>
+  <input type="number" id="r7b-w" min="1" max="100000" step="1" value="1">
+  <button type="button" id="r7b-w1">W = 1 (parar y esperar)</button>
+  <button type="button" id="r7b-wl">W que llena el enlace</button>
+</div>
+<div class="r7b-datos" aria-hidden="true">
+  <div>Transmisión de un paquete (L/R)<b id="r7b-tx"></b></div>
+  <div>Utilización por la fórmula<b id="r7b-uf"></b></div>
+  <div>Utilización en el simulador<b id="r7b-us"></b></div>
+  <div>Rendimiento útil<b id="r7b-thr"></b></div>
+  <div>Ventana que llena el enlace<b id="r7b-wmax"></b></div>
+</div>
+<div>
+  <div class="r7b-fila"><span>El emisor en el tiempo</span><div class="r7b-pista" id="r7b-pista" aria-hidden="true"></div></div>
+  <div class="r7b-esc" aria-hidden="true"><span>0</span><span id="r7b-fin"></span></div>
+</div>
+<div class="readout texto" id="r7b-out" aria-live="polite"></div>
+<p class="hint">La barra muestra cuándo el emisor está transmitiendo (color) y cuándo espera (vacío) durante dos viajes de ida y vuelta. Fórmula: U = W · (L/R) / (RTT + L/R), con tope de 1. El simulador manda los paquetes uno a uno: el paquete i sale cuando la línea está libre y ya llegó el ACK del paquete i − W, y se mide cuánto tiempo estuvo ocupada la línea en cuatro viajes de ida y vuelta.</p></div><div class="prose"><p>La solución es obvia en cuanto se ve el problema: mientras llega el ACK del primer paquete, el emisor debe seguir mandando. Eso se llama <i>pipelining</i>.</p></div></section>
+<section><h2><i>Pipelining</i>: retroceso N (<i>Go-Back-N</i>) y repetición selectiva</h2><div class="prose"><p>El <b>envío en cañería</b> (<i>pipelining</i>) permite varios paquetes en vuelo sin confirmar. Tiene dos consecuencias inmediatas: los números de secuencia deben ser más que dos, y el emisor y el receptor necesitan <b>búferes</b> (memoria para guardar paquetes enviados sin confirmar, o recibidos fuera de orden). Hay dos familias de soluciones, y la diferencia es qué hace el receptor con un paquete que llega después de un hueco.</p></div><div class="analogia"><b>Imagínalo así</b><p>Una fábrica envía cajas numeradas a un cliente. Si falta la caja 2 y ya llegaron la 3, la 4 y la 5, hay dos políticas. En una, el cliente <b>rechaza todo lo que llegó después</b> de la falta y pide que el fabricante repita desde la 2 (retroceso N). En la otra, el cliente <b>guarda la 3, la 4 y la 5 en un estante</b> y pide solo la 2 (repetición selectiva). La segunda gasta menos viajes y más estante.</p></div><div class="prose"><p><b>Retroceso N</b> (<i>Go-Back-N</i>, GBN) permite hasta <b>N</b> paquetes sin confirmar: esa cantidad es la <b>ventana</b> (<i>window</i>). El receptor es muy simple: solo acepta el paquete con el número que espera; si llega otro, lo descarta y repite el ACK del último en orden. Los acuses son <b>acumulativos</b>: «ACK k» significa «recibí en orden todo hasta k». El emisor tiene un solo temporizador, el del paquete más antiguo sin confirmar; si vence, retransmite <b>ese y todos los que envió después</b>. Es fácil de implementar y no necesita búfer en el receptor, pero un solo paquete perdido provoca retransmitir toda la ventana, y con muchas pérdidas o ventanas grandes eso desperdicia ancho de banda.</p><p><b>Repetición selectiva</b> (<i>Selective Repeat</i>, SR) corrige ese desperdicio. El receptor <b>acepta y guarda</b> los paquetes fuera de orden que caen dentro de su ventana y confirma cada uno individualmente; entrega a la aplicación solo cuando se llena el hueco, en orden. El emisor lleva <b>un temporizador por paquete</b> y retransmite únicamente el que venció. Cuesta más memoria y más estado, pero transmite el mínimo.</p></div><figure class="fig fig-flujo" id="07-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 700" style="min-width:860px" role="img" aria-label="Retroceso N y repetición selectiva con ventana 4 cuando se pierde el paquete 2. En retroceso N el receptor descarta los paquetes 3, 4 y 5 por llegar fuera de orden y repite ACK 1; al vencer el temporizador el emisor retransmite desde el 2: 2, 3, 4 y 5. En repetición selectiva el receptor guarda 3, 4 y 5 y confirma cada uno; al vencer el temporizador el emisor retransmite solo el 2 y el receptor entrega 2, 3, 4 y 5 en orden." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a07d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a07d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a07d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a07d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a07d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN PAQUETE PERDIDO: RETROCESO N (IZQUIERDA) Y REPETICIÓN SELECTIVA (DERECHA)</text>
+<text x="215" y="52" class="t t-s t-b" text-anchor="middle">Retroceso N (GBN)</text>
+<text x="70" y="72" class="t t-xs t-m" text-anchor="middle">Emisor</text>
+<text x="360" y="72" class="t t-xs t-m" text-anchor="middle">Receptor</text>
+<line x1="70" y1="78" x2="70" y2="660" class="vida"/>
+<line x1="360" y1="78" x2="360" y2="660" class="vida"/>
+<line x1="70" y1="96" x2="360" y2="168" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="114" y="101" class="t t-xs t-b k-tra" text-anchor="middle">0</text>
+<line x1="70" y1="120" x2="360" y2="192" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="114" y="125" class="t t-xs t-b k-tra" text-anchor="middle">1</text>
+<line x1="70" y1="144" x2="249.8" y2="188.64" class="ln s-tra" style="stroke-width:1.8"/>
+<line x1="243.8" y1="182.64" x2="255.8" y2="194.64" class="ln s-apl" style="stroke-width:2.4"/>
+<line x1="243.8" y1="194.64" x2="255.8" y2="182.64" class="ln s-apl" style="stroke-width:2.4"/>
+<text x="114" y="149" class="t t-xs t-b k-tra" text-anchor="middle">2</text>
+<line x1="70" y1="168" x2="360" y2="240" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="114" y="173" class="t t-xs t-b k-tra" text-anchor="middle">3</text>
+<line x1="360" y1="168" x2="70" y2="240" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="84" y="254" class="t t-xs t-b k-enl" text-anchor="start">ACK 0</text>
+<line x1="360" y1="192" x2="70" y2="264" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="84" y="278" class="t t-xs t-b k-enl" text-anchor="start">ACK 1</text>
+<line x1="70" y1="240" x2="360" y2="312" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="114" y="245" class="t t-xs t-b k-tra" text-anchor="middle">4</text>
+<line x1="70" y1="264" x2="360" y2="336" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="114" y="269" class="t t-xs t-b k-tra" text-anchor="middle">5</text>
+<line x1="360" y1="240" x2="70" y2="312" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="84" y="326" class="t t-xs t-b k-enl" text-anchor="start">ACK 1</text>
+<line x1="360" y1="312" x2="70" y2="384" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="84" y="398" class="t t-xs t-b k-enl" text-anchor="start">ACK 1</text>
+<line x1="360" y1="336" x2="70" y2="408" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="84" y="422" class="t t-xs t-b k-enl" text-anchor="start">ACK 1</text>
+<text x="370" y="244" class="t t-xs k-apl" text-anchor="start">3, 4 y 5 llegan</text>
+<text x="370" y="257" class="t t-xs k-apl" text-anchor="start">fuera de orden:</text>
+<text x="370" y="270" class="t t-xs k-apl" text-anchor="start">se descartan</text>
+<line x1="65" y1="436" x2="75" y2="436" class="ln s-apl" style="stroke-width:2"/>
+<text x="60" y="440" class="t t-xs k-apl" text-anchor="end">vence el 2</text>
+<line x1="70" y1="436" x2="360" y2="508" class="ln s-tra ln-d" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="114" y="441" class="t t-xs t-b k-tra" text-anchor="middle">2</text>
+<line x1="70" y1="460" x2="360" y2="532" class="ln s-tra ln-d" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="114" y="465" class="t t-xs t-b k-tra" text-anchor="middle">3</text>
+<line x1="70" y1="484" x2="360" y2="556" class="ln s-tra ln-d" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="114" y="489" class="t t-xs t-b k-tra" text-anchor="middle">4</text>
+<line x1="70" y1="508" x2="360" y2="580" class="ln s-tra ln-d" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="114" y="513" class="t t-xs t-b k-tra" text-anchor="middle">5</text>
+<text x="215" y="640" class="t t-s t-b k-apl" text-anchor="middle">se reenvían 4 paquetes para recuperar 1</text>
+<text x="685" y="52" class="t t-s t-b" text-anchor="middle">Repetición selectiva (SR)</text>
+<text x="540" y="72" class="t t-xs t-m" text-anchor="middle">Emisor</text>
+<text x="830" y="72" class="t t-xs t-m" text-anchor="middle">Receptor</text>
+<line x1="540" y1="78" x2="540" y2="660" class="vida"/>
+<line x1="830" y1="78" x2="830" y2="660" class="vida"/>
+<line x1="540" y1="96" x2="830" y2="168" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="584" y="101" class="t t-xs t-b k-tra" text-anchor="middle">0</text>
+<line x1="540" y1="120" x2="830" y2="192" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="584" y="125" class="t t-xs t-b k-tra" text-anchor="middle">1</text>
+<line x1="540" y1="144" x2="719.8" y2="188.64" class="ln s-tra" style="stroke-width:1.8"/>
+<line x1="713.8" y1="182.64" x2="725.8" y2="194.64" class="ln s-apl" style="stroke-width:2.4"/>
+<line x1="713.8" y1="194.64" x2="725.8" y2="182.64" class="ln s-apl" style="stroke-width:2.4"/>
+<text x="584" y="149" class="t t-xs t-b k-tra" text-anchor="middle">2</text>
+<line x1="540" y1="168" x2="830" y2="240" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="584" y="173" class="t t-xs t-b k-tra" text-anchor="middle">3</text>
+<line x1="830" y1="168" x2="540" y2="240" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="554" y="254" class="t t-xs t-b k-enl" text-anchor="start">ACK 0</text>
+<line x1="830" y1="192" x2="540" y2="264" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="554" y="278" class="t t-xs t-b k-enl" text-anchor="start">ACK 1</text>
+<line x1="540" y1="240" x2="830" y2="312" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="584" y="245" class="t t-xs t-b k-tra" text-anchor="middle">4</text>
+<line x1="540" y1="264" x2="830" y2="336" class="ln s-tra" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="584" y="269" class="t t-xs t-b k-tra" text-anchor="middle">5</text>
+<line x1="830" y1="240" x2="540" y2="312" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="554" y="326" class="t t-xs t-b k-enl" text-anchor="start">ACK 3</text>
+<line x1="830" y1="312" x2="540" y2="384" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="554" y="398" class="t t-xs t-b k-enl" text-anchor="start">ACK 4</text>
+<line x1="830" y1="336" x2="540" y2="408" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="554" y="422" class="t t-xs t-b k-enl" text-anchor="start">ACK 5</text>
+<text x="840" y="244" class="t t-xs k-enl" text-anchor="start">3, 4 y 5 se guardan</text>
+<text x="840" y="257" class="t t-xs k-enl" text-anchor="start">en el búfer</text>
+<line x1="535" y1="436" x2="545" y2="436" class="ln s-apl" style="stroke-width:2"/>
+<text x="530" y="440" class="t t-xs k-apl" text-anchor="end">vence el 2</text>
+<line x1="540" y1="436" x2="830" y2="508" class="ln s-tra ln-d" marker-end="url(#a07d-tra)" style="stroke-width:1.8"/>
+<text x="584" y="441" class="t t-xs t-b k-tra" text-anchor="middle">2</text>
+<line x1="830" y1="508" x2="540" y2="580" class="ln s-enl" marker-end="url(#a07d-enl)" style="stroke-width:1.8"/>
+<text x="554" y="594" class="t t-xs t-b k-enl" text-anchor="start">ACK 2</text>
+<text x="840" y="512" class="t t-xs k-enl" text-anchor="start">entrega 2, 3, 4 y 5</text>
+<text x="840" y="525" class="t t-xs k-enl" text-anchor="start">en orden</text>
+<text x="685" y="640" class="t t-s t-b k-enl" text-anchor="middle">se reenvía solo el que faltaba</text>
+</svg></div><figcaption><b>Un paquete perdido, dos respuestas.</b> Ventana de 4. El emisor envía 0, 1, 2 y 3; el 2 se pierde, y al llegar los ACK 0 y 1 envía 4 y 5. A la izquierda, retroceso N: el receptor descarta 3, 4 y 5 (llegaron fuera de orden) y repite ACK 1; al vencer el plazo del 2, el emisor reenvía 2, 3, 4 y 5. A la derecha, repetición selectiva: el receptor confirma 3, 4 y 5 y los guarda; al vencer el plazo, el emisor reenvía solo el 2, y el receptor entrega 2, 3, 4 y 5 en orden.</figcaption></figure><div class="prose"><p>La diferencia se mide en el laboratorio: con las mismas pérdidas, retroceso N en general retransmite más paquetes y tarda más, pero la semilla puede invertir el orden: un ACK perdido penaliza a repetición selectiva, que espera el temporizador de ese paquete, mientras que el acuse acumulativo de retroceso N lo cubre el siguiente. Con pérdida cero ambos son idénticos y la ventana lo decide todo.</p></div><div class="lab" id="07-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Protocolos de ventana animados: parar y esperar, retroceso N y repetición selectiva sobre una red que pierde</h3></div><p class="hint">Elige un protocolo y pulsa «El caso del curso» para ver exactamente la figura anterior: se pierde el paquete 2. Después sube la pérdida al 30 %, cambia la semilla para ver otra suerte y compara en la tabla los tres protocolos con las mismas pérdidas. Aumenta el retardo de ida a 15 ticks y mira cómo parar y esperar se queda casi siempre en blanco, mientras que una ventana de 8 mantiene ocupado al emisor.</p><style>
+[id="07-lab-1"] .r7a-fig{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+[id="07-lab-1"] .r7a-fig svg{display:block;width:100%;min-width:560px;height:auto;font-family:var(--f-display)}
+[id="07-lab-1"] .r7a-tabla{width:100%;border-collapse:collapse;font:500 .86rem var(--f-mono);min-width:480px}
+[id="07-lab-1"] .r7a-tabla th,[id="07-lab-1"] .r7a-tabla td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+[id="07-lab-1"] .r7a-tabla th:first-child,[id="07-lab-1"] .r7a-tabla td:first-child{text-align:left}
+[id="07-lab-1"] .r7a-tabla tr.sel td{color:var(--accent);font-weight:700}
+[id="07-lab-1"] .r7a-leyenda{display:flex;flex-wrap:wrap;gap:6px 16px;font:500 .8rem var(--f-display);color:var(--muted)}
+[id="07-lab-1"] .r7a-leyenda i{display:inline-block;width:22px;height:0;border-top:3px solid;vertical-align:middle;margin-right:5px}
+</style>
+<div class="opciones">
+  <label>Protocolo
+    <select id="r7a-proto">
+      <option value="sw">Parar y esperar (ventana 1)</option>
+      <option value="gbn">Retroceso N (Go-Back-N)</option>
+      <option value="sr" selected>Repetición selectiva</option>
+    </select>
+  </label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="r7a-p">Pérdida de cada paquete</label><output id="r7a-p-o"></output><input type="range" id="r7a-p" min="0" max="50" step="1" value="20"></div>
+  <div class="ctl"><label for="r7a-d">Retardo de ida (ticks)</label><output id="r7a-d-o"></output><input type="range" id="r7a-d" min="1" max="20" step="1" value="6"></div>
+  <div class="ctl"><label for="r7a-w">Tamaño de ventana</label><output id="r7a-w-o"></output><input type="range" id="r7a-w" min="1" max="10" step="1" value="4"></div>
+</div>
+<div class="btns" role="group" aria-label="Acciones">
+  <button type="button" id="r7a-play" class="primary">Reproducir</button>
+  <button type="button" id="r7a-todo">Mostrar todo</button>
+  <button type="button" id="r7a-semilla">Cambiar la semilla de las pérdidas</button>
+  <button type="button" id="r7a-ejemplo">El caso del curso: se pierde el paquete 2</button>
+</div>
+<div class="r7a-leyenda" aria-hidden="true">
+  <span><i style="border-color:var(--c-tra)"></i>DATOS</span>
+  <span><i style="border-color:var(--c-enl)"></i>ACK</span>
+  <span><i style="border-color:var(--c-tra);border-top-style:dashed"></i>retransmisión</span>
+  <span><i style="border-color:var(--c-apl);border-top-width:0"></i>✕ paquete perdido</span>
+</div>
+<div class="r7a-fig"><svg id="r7a-svg" role="img" aria-label="Diagrama de espacio y tiempo del protocolo elegido: el emisor a la izquierda, el receptor a la derecha, el tiempo hacia abajo"></svg></div>
+<div style="overflow-x:auto"><table class="r7a-tabla" aria-label="Comparación de los tres protocolos con los mismos parámetros">
+  <thead><tr><th>Protocolo</th><th>Tiempo total</th><th>Paquetes enviados</th><th>Retransmisiones</th><th>Utilización</th></tr></thead>
+  <tbody id="r7a-filas"></tbody>
+</table></div>
+<div class="readout texto" id="r7a-out" aria-live="polite"></div>
+<p class="hint">Se envían 10 paquetes. Cada paquete tarda 3 ticks en salir del emisor; el retardo de ida es el que eliges; el temporizador vale 2·retardo + 5. Cada paquete y cada ACK se pierde con la probabilidad elegida, con una suerte fija por semilla: los tres protocolos sufren exactamente las mismas pérdidas, así que la comparación es justa. Con pérdida 0 y ventana 1, la utilización es 3 de cada 2·retardo + 3 ticks.</p></div><div class="prose"><p>Los dos protocolos conviven en los sistemas reales. TCP es, a grandes rasgos, un híbrido: acuses acumulativos y un solo temporizador, como retroceso N, más la opción de acuses selectivos (<b>SACK</b>, <i>selective acknowledgment</i>) de la repetición selectiva, que verás en el capítulo siguiente. QUIC usa acuses por rangos, más cercanos a la repetición selectiva.</p></div></section>
+<section><h2>El tamaño de la ventana y el espacio de números de secuencia</h2><div class="prose"><p>Los números de secuencia ocupan un campo de tamaño fijo (1 bit en el bit alternante, 16 en el chat, 32 en TCP), así que <b>se reutilizan</b>: después del máximo vuelve el cero. La pregunta es cuánta ventana se puede permitir sin que el receptor confunda un paquete nuevo con uno viejo que reaparece.</p><p>Para retroceso N, con N números de secuencia la ventana puede ser como máximo N − 1: el receptor solo acepta un número, el que espera, y el ACK acumulativo deshace la ambigüedad. Para repetición selectiva es más estricto: <b>la ventana debe ser como máximo la mitad del espacio de números</b>. La razón se ve con un ejemplo mínimo. Sea N = 4 (números 0 a 3) y una ventana de 3 en emisor y receptor.</p></div><figure class="fig fig-esquema" id="07-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 480" style="min-width:760px" role="img" aria-label="Por qué la ventana de repetición selectiva debe ser como máximo la mitad del espacio de números de secuencia. Con 4 números (0 a 3) y ventana 3, el receptor acepta 0, 1 y 2, los entrega y su ventana pasa a ser 3, 0 y 1. Escenario 1: se pierden los tres ACK, el emisor retransmite el 0 viejo y el receptor lo toma por el 0 nuevo y lo entrega duplicado. Escenario 2: los ACK llegan y el emisor manda el 0 nuevo. Los dos paquetes se ven idénticos para el receptor. Con ventana 2 las ventanas no se solapan y no hay confusión." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a07e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a07e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a07e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a07e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a07e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">VENTANA Y ESPACIO DE NÚMEROS DE SECUENCIA</text>
+<text x="40" y="92" class="t t-s t-b" text-anchor="start">Emisor, ventana 3</text>
+<rect x="250" y="70" width="66" height="36" rx="6" class="c-tra"/>
+<text x="283" y="93" class="t t-b t-mono" text-anchor="middle">0</text>
+<rect x="324" y="70" width="66" height="36" rx="6" class="c-tra"/>
+<text x="357" y="93" class="t t-b t-mono" text-anchor="middle">1</text>
+<rect x="398" y="70" width="66" height="36" rx="6" class="c-tra"/>
+<text x="431" y="93" class="t t-b t-mono" text-anchor="middle">2</text>
+<rect x="472" y="70" width="66" height="36" rx="6" class="caja"/>
+<text x="505" y="93" class="t t-b t-mono" text-anchor="middle">3</text>
+<rect x="546" y="70" width="66" height="36" rx="6" class="caja"/>
+<text x="579" y="93" class="t t-b t-mono" text-anchor="middle">0</text>
+<rect x="620" y="70" width="66" height="36" rx="6" class="caja"/>
+<text x="653" y="93" class="t t-b t-mono" text-anchor="middle">1</text>
+<rect x="694" y="70" width="66" height="36" rx="6" class="caja"/>
+<text x="727" y="93" class="t t-b t-mono" text-anchor="middle">2</text>
+<rect x="768" y="70" width="66" height="36" rx="6" class="caja"/>
+<text x="801" y="93" class="t t-b t-mono" text-anchor="middle">3</text>
+<text x="40" y="152" class="t t-s t-b" text-anchor="start">Receptor tras entregar 0, 1, 2</text>
+<rect x="250" y="130" width="66" height="36" rx="6" class="caja"/>
+<text x="283" y="153" class="t t-b t-mono" text-anchor="middle">0</text>
+<rect x="324" y="130" width="66" height="36" rx="6" class="caja"/>
+<text x="357" y="153" class="t t-b t-mono" text-anchor="middle">1</text>
+<rect x="398" y="130" width="66" height="36" rx="6" class="caja"/>
+<text x="431" y="153" class="t t-b t-mono" text-anchor="middle">2</text>
+<rect x="472" y="130" width="66" height="36" rx="6" class="c-enl"/>
+<text x="505" y="153" class="t t-b t-mono" text-anchor="middle">3</text>
+<rect x="546" y="130" width="66" height="36" rx="6" class="c-enl"/>
+<text x="579" y="153" class="t t-b t-mono" text-anchor="middle">0</text>
+<rect x="620" y="130" width="66" height="36" rx="6" class="c-enl"/>
+<text x="653" y="153" class="t t-b t-mono" text-anchor="middle">1</text>
+<rect x="694" y="130" width="66" height="36" rx="6" class="caja"/>
+<text x="727" y="153" class="t t-b t-mono" text-anchor="middle">2</text>
+<rect x="768" y="130" width="66" height="36" rx="6" class="caja"/>
+<text x="801" y="153" class="t t-b t-mono" text-anchor="middle">3</text>
+<text x="450" y="200" class="t t-b" text-anchor="middle">El receptor espera 3, 0 o 1. Llega un DATOS 0. ¿Es el nuevo o el viejo?</text>
+<rect x="40" y="220" width="400" height="120" rx="6" class="c-apl"/>
+<rect x="460" y="220" width="400" height="120" rx="6" class="c-enl"/>
+<text x="240" y="244" class="t t-s t-b k-apl" text-anchor="middle">Escenario 1: los tres ACK se perdieron</text>
+<text x="240" y="266" class="t t-s" text-anchor="middle">el emisor retransmite el 0 viejo</text>
+<text x="240" y="286" class="t t-s" text-anchor="middle">el receptor lo toma por el 0 nuevo</text>
+<text x="240" y="312" class="t t-xs t-b k-apl" text-anchor="middle">ERROR: entrega un duplicado como si fuera nuevo</text>
+<text x="660" y="244" class="t t-s t-b k-enl" text-anchor="middle">Escenario 2: los ACK llegaron</text>
+<text x="660" y="266" class="t t-s" text-anchor="middle">el emisor avanza su ventana a 3, 0, 1</text>
+<text x="660" y="286" class="t t-s" text-anchor="middle">y manda el 0 nuevo</text>
+<text x="660" y="312" class="t t-xs t-b k-enl" text-anchor="middle">CORRECTO: el 0 es dato nuevo</text>
+<rect x="40" y="366" width="820" height="90" rx="6" class="caja"/>
+<text x="450" y="390" class="t t-s t-b" text-anchor="middle">Regla: con N números de secuencia, repetición selectiva necesita ventana ≤ N/2; retroceso N, ventana ≤ N − 1.</text>
+<text x="450" y="412" class="t t-s" text-anchor="middle">Con ventana 2 (N = 4) la ventana del emisor {0,1} y la del receptor {2,3} no se solapan: no hay confusión.</text>
+<text x="450" y="434" class="t t-s t-m" text-anchor="middle">El chat v2 usa 16 bits: N = 65.536 y ventana 8, con un margen enorme.</text>
+</svg></div><figcaption><b>Por qué la mitad.</b> Con 4 números y ventana 3, tras entregar 0, 1 y 2 el receptor espera 3, 0 o 1. Si llega un DATOS 0 no puede saber si es el 0 nuevo (los ACK llegaron y el emisor avanzó) o un 0 viejo retransmitido (los tres ACK se perdieron). En el segundo caso entregaría un duplicado como si fuera dato nuevo. Con ventana 2, las ventanas {0, 1} del emisor y {2, 3} del receptor no se solapan y no hay ambigüedad.</figcaption></figure><div class="prose"><p>El chat usa 16 bits, así que N = 65.536 y la ventana de 8 deja un margen enorme. Pero el cálculo cambia si los paquetes pueden <b>vivir mucho tiempo en la red</b>. Un paquete extraviado en un router puede reaparecer segundos después; si en ese tiempo el emisor ya dio la vuelta al espacio de números, el paquete viejo parecerá válido. Por eso TCP, donde el emisor puede mandar gigabytes sin parar, define un <b>tiempo máximo de vida del segmento</b> (<i>maximum segment lifetime</i>, MSL), numera <b>bytes</b> con 32 bits y agrega una marca de tiempo para distinguir vueltas del contador cuando la velocidad es alta. Todo esto vive en el capítulo siguiente.</p><p>Otro límite práctico es el búfer: cuántos paquetes puede guardar el receptor determina su ventana. En TCP, el receptor anuncia ese número en cada ACK. Es el <b>control de flujo</b> (<i>flow control</i>), que no hay que confundir con el control de congestión (que protege a la red, no al receptor); cada uno tiene su capítulo.</p></div></section>
+<section><h2>El chat, versión 2: mensajes que no se pierden sobre UDP</h2><div class="prose"><p>La versión 1 del chat (<a href="01-un-chat-con-un-socket.html">Un chat con un socket</a>) usaba TCP, y TCP escondía todo lo de este capítulo. La versión 2 lo hace a mano sobre UDP, puerto 5051. Cada datagrama lleva una <b>cabecera propia de 3 bytes</b>: un byte de tipo (0 es DATOS y 1 es ACK) y dos bytes con el número de secuencia, en orden <i>big-endian</i> (el byte más significativo primero, como en todas las cabeceras de la red). Después va el texto en <b>UTF-8</b> (<i>Unicode Transformation Format</i> de 8 bits, la codificación que escribe cada carácter con 1 a 4 bytes). El mensaje <code>hola</code> con el número 7 son los bytes <code>00 00 07 68 6f 6c 61</code>, y su acuse, <code>01 00 07</code>.</p></div><figure class="fig fig-esquema" id="07-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 460" style="min-width:760px" role="img" aria-label="Formato del datagrama del chat versión 2 y estados del emisor y del receptor. Cabecera de 3 bytes: tipo, 0 para DATOS y 1 para ACK, y número de secuencia de 16 bits en big-endian; después el texto en UTF-8. Ejemplos: DATOS 7 con el texto hola son los bytes 00 00 07 68 6f 6c 61; el ACK 7 son los bytes 01 00 07. El emisor guarda un diccionario de paquetes en vuelo con su instante de envío y un temporizador de 0,5 segundos; el receptor guarda los paquetes fuera de orden y entrega en orden." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a07f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a07f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a07f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a07f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a07f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL CHAT V2: FORMATO DEL DATAGRAMA Y MÁQUINA DEL EMISOR Y DEL RECEPTOR</text>
+<rect x="90" y="50" width="80" height="44" rx="6" class="c-tra"/>
+<rect x="170" y="50" width="160" height="44" rx="6" class="c-tra"/>
+<rect x="330" y="50" width="480" height="44" rx="6" class="c-apl"/>
+<text x="130" y="70" class="t t-s t-b" text-anchor="middle">Tipo</text>
+<text x="130" y="86" class="t t-xs t-m" text-anchor="middle">1 byte</text>
+<text x="250" y="70" class="t t-s t-b" text-anchor="middle">Número de secuencia</text>
+<text x="250" y="86" class="t t-xs t-m" text-anchor="middle">2 bytes, big-endian</text>
+<text x="570" y="70" class="t t-s t-b" text-anchor="middle">Texto en UTF-8</text>
+<text x="570" y="86" class="t t-xs t-m" text-anchor="middle">el resto del datagrama</text>
+<text x="90" y="118" class="t t-xs t-b" text-anchor="start">DATOS 7 «hola»</text>
+<text x="250" y="118" class="t t-s t-mono" text-anchor="start">00 00 07 68 6f 6c 61</text>
+<text x="90" y="138" class="t t-xs t-b" text-anchor="start">ACK 7</text>
+<text x="250" y="138" class="t t-s t-mono" text-anchor="start">01 00 07</text>
+<text x="500" y="118" class="t t-xs t-m" text-anchor="start">el tipo 0 es DATOS y el 1 es ACK</text>
+<text x="500" y="138" class="t t-xs t-m" text-anchor="start">28 B de IP y UDP más 3 B propios por datagrama</text>
+<text x="230" y="182" class="t t-s t-b k-tra" text-anchor="middle">Emisor (por cada par)</text>
+<rect x="40" y="192" width="380" height="240" rx="6" class="c-tra"/>
+<text x="60" y="218" class="t t-s t-mono" text-anchor="start">base: el más viejo sin ACK</text>
+<text x="60" y="240" class="t t-s t-mono" text-anchor="start">sig: el próximo número a usar</text>
+<text x="60" y="262" class="t t-s t-mono" text-anchor="start">en_vuelo: {seq: [carga, instante]}</text>
+<text x="60" y="284" class="t t-s t-mono" text-anchor="start">pendientes: cola si la ventana está llena</text>
+<line x1="60" y1="298" x2="400" y2="298" class="ln s-tra" style="stroke-width:1"/>
+<text x="60" y="320" class="t t-s" text-anchor="start">enviar: si sig - base &lt; ventana, manda</text>
+<text x="60" y="340" class="t t-s" text-anchor="start">cada 50 ms: reenvía solo los vencidos (&gt; 0,5 s)</text>
+<text x="60" y="360" class="t t-s" text-anchor="start">al llegar ACK k: lo saca de en_vuelo y</text>
+<text x="60" y="378" class="t t-s" text-anchor="start">avanza base hasta el primero sin ACK</text>
+<text x="60" y="410" class="t t-s t-b k-tra" text-anchor="start">ventana 1 = parar y esperar</text>
+<text x="670" y="182" class="t t-s t-b k-enl" text-anchor="middle">Receptor (por cada par)</text>
+<rect x="480" y="192" width="380" height="240" rx="6" class="c-enl"/>
+<text x="500" y="218" class="t t-s t-mono" text-anchor="start">esperado: el próximo número en orden</text>
+<text x="500" y="240" class="t t-s t-mono" text-anchor="start">guardados: {seq: carga} fuera de orden</text>
+<line x1="500" y1="254" x2="840" y2="254" class="ln s-enl" style="stroke-width:1"/>
+<text x="500" y="276" class="t t-s t-mono" text-anchor="start">dist = (seq - esperado) mod 65.536</text>
+<text x="500" y="300" class="t t-s" text-anchor="start">dist &lt; ventana: guarda, entrega en orden</text>
+<text x="500" y="320" class="t t-s" text-anchor="start">y confirma ese seq con un ACK</text>
+<text x="500" y="344" class="t t-s" text-anchor="start">dist cerca de 65.536: duplicado viejo,</text>
+<text x="500" y="362" class="t t-s" text-anchor="start">su ACK se perdió: vuelve a confirmarlo</text>
+<text x="500" y="386" class="t t-s" text-anchor="start">cualquier otro: lo ignora</text>
+<text x="500" y="410" class="t t-s t-b k-enl" text-anchor="start">ventana 8 = repetición selectiva</text>
+<line x1="420" y1="310" x2="480" y2="310" class="ln s-tra" marker-end="url(#a07f-tra)" style="stroke-width:1.8"/>
+<line x1="480" y1="340" x2="420" y2="340" class="ln s-enl" marker-end="url(#a07f-enl)" style="stroke-width:1.8"/>
+<text x="450" y="304" class="t t-xs k-tra" text-anchor="middle">DATOS</text>
+<text x="450" y="356" class="t t-xs k-enl" text-anchor="middle">ACK</text>
+</svg></div><figcaption><b>El chat v2 por dentro.</b> Arriba, el formato del datagrama con ejemplos en hexadecimal. Abajo, el estado que mantiene cada extremo por cada par. El emisor guarda un diccionario de paquetes en vuelo con su instante de envío, y cada 50 ms retransmite los que llevan más de 0,5 s sin acuse. El receptor calcula la distancia del número recibido al que espera, módulo 65.536: dentro de la ventana, guarda y entrega en orden; justo antes, es un duplicado cuyo acuse se perdió y se vuelve a confirmar.</figcaption></figure><figure class="fig fig-flujo" id="07-diagrama-7"><div class="lienzo"><svg viewBox="0 0 960 520" style="min-width:820px" role="img" aria-label="Un mensaje del chat versión 2 de punta a punta, con una pérdida. El extremo A envía al servidor un DATOS con número de secuencia 7 y el texto hola, bytes 00 00 07 68 6f 6c 61. El servidor responde ACK 7, bytes 01 00 07. Luego reenvía el mensaje al extremo B, con el prefijo de quién lo envió, como un DATOS de la cuenta propia de ese par, número 3. Ese datagrama se pierde en la red. El servidor espera 0,5 s sin recibir acuse, lo reenvía (línea punteada) y el extremo B responde ACK 3. Cada par lleva su propia numeración y su propia ventana." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a07g-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a07g-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a07g-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN MENSAJE DEL CHAT V2: DATOS, ACK, REENVÍO Y UNA PÉRDIDA</text>
+<rect x="60" y="40" width="160" height="46" rx="6" class="d-casa"/>
+<text x="140" y="60" class="t t-s t-b" text-anchor="middle">Extremo A</text>
+<text x="140" y="75" class="t t-xs t-m" text-anchor="middle">portátil, en casa</text>
+<rect x="350" y="40" width="160" height="46" rx="6" class="d-sis"/>
+<text x="430" y="60" class="t t-s t-b" text-anchor="middle">Servidor del chat</text>
+<text x="430" y="75" class="t t-xs t-m" text-anchor="middle">UDP 5051</text>
+<rect x="640" y="40" width="160" height="46" rx="6" class="d-inet"/>
+<text x="720" y="60" class="t t-s t-b" text-anchor="middle">Extremo B</text>
+<text x="720" y="75" class="t t-xs t-m" text-anchor="middle">teléfono, red móvil</text>
+<line x1="140" y1="86" x2="140" y2="490" class="vida"/>
+<line x1="430" y1="86" x2="430" y2="490" class="vida"/>
+<line x1="720" y1="86" x2="720" y2="490" class="vida"/>
+<line x1="140" y1="115" x2="430" y2="160" class="ln s-tra" marker-end="url(#a07g-tra)" style="stroke-width:1.8"/>
+<text x="285" y="128" class="t t-s t-b k-tra" text-anchor="middle">① DATOS seq = 7</text>
+<text x="285" y="173" class="t t-xs t-mono" text-anchor="middle">00 00 07 · «hola»</text>
+<line x1="430" y1="185" x2="140" y2="230" class="ln s-enl" marker-end="url(#a07g-enl)" style="stroke-width:1.8"/>
+<text x="285" y="198" class="t t-s t-b k-enl" text-anchor="middle">② ACK 7</text>
+<text x="285" y="243" class="t t-xs t-mono" text-anchor="middle">01 00 07</text>
+<text x="430" y="268" class="t t-xs t-m" text-anchor="middle">entrega «hola» y lo reenvía</text>
+<line x1="430" y1="290" x2="640" y2="321" class="ln s-tra" style="stroke-width:1.8"/>
+<path d="M630 311L650 331M630 331L650 311" class="ln s-apl" style="stroke-width:3"/>
+<text x="540" y="294" class="t t-s t-b k-tra" text-anchor="middle">③ DATOS seq = 3</text>
+<text x="530" y="322" class="t t-xs t-mono" text-anchor="middle">«[ip:puerto] hola»</text>
+<text x="530" y="337" class="t t-xs t-m" text-anchor="middle">se pierde en la red</text>
+<rect x="418" y="290" width="8" height="70" rx="3" class="c-fis"/>
+<text x="404" y="318" class="t t-xs t-b k-fis" text-anchor="end">0,5 s</text>
+<text x="404" y="333" class="t t-xs t-m" text-anchor="end">sin acuse</text>
+<line x1="430" y1="365" x2="720" y2="407" class="ln s-tra ln-d" marker-end="url(#a07g-tra)" style="stroke-width:1.8"/>
+<text x="575" y="378" class="t t-s t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">④ DATOS seq = 3 (reenvío)</text>
+<line x1="720" y1="430" x2="430" y2="472" class="ln s-enl" marker-end="url(#a07g-enl)" style="stroke-width:1.8"/>
+<text x="575" y="443" class="t t-s t-b k-enl" text-anchor="middle">⑤ ACK 3</text>
+<rect x="840" y="110" width="8" height="125" rx="3" class="c-tra"/>
+<text x="860" y="150" class="t t-xs t-b" text-anchor="start">Del extremo</text>
+<text x="860" y="165" class="t t-xs t-b" text-anchor="start">A al servidor</text>
+<text x="860" y="185" class="t t-xs t-m" text-anchor="start">la numeración</text>
+<text x="860" y="200" class="t t-xs t-m" text-anchor="start">es de A</text>
+<rect x="840" y="285" width="8" height="190" rx="3" class="c-enl"/>
+<text x="860" y="345" class="t t-xs t-b" text-anchor="start">Del servidor</text>
+<text x="860" y="360" class="t t-xs t-b" text-anchor="start">al extremo B</text>
+<text x="860" y="380" class="t t-xs t-m" text-anchor="start">otra cuenta,</text>
+<text x="860" y="395" class="t t-xs t-m" text-anchor="start">otra ventana</text>
+</svg></div><figcaption><b>Un mensaje del chat v2, con una pérdida.</b> El extremo A envía ① un DATOS con número 7 y el texto «hola»; ② el servidor lo confirma con un ACK 7 y, ya entregado, lo reenvía a B. ③ Ese datagrama se pierde. El servidor lleva su propia cuenta con cada par (aquí va en el 3) y su propio temporizador: ④ al cabo de 0,5 s sin acuse reenvía el mismo número (línea punteada) y ⑤ B lo confirma con un ACK 3. Con A ocurre lo mismo en sentido inverso, y cada par tiene su propia ventana.</figcaption></figure><div class="prose"><p>El programa es un solo archivo, <code>chat_v2_udp.py</code>, que cumple los dos papeles. Ventana 1 es parar y esperar; ventana 8, repetición selectiva. Las pérdidas se simulan con <code>--perdida</code> (probabilidad de descartar cada paquete al enviarlo), porque en <code>127.0.0.1</code> casi nunca se pierde nada. El servidor reenvía cada mensaje a todos los pares que conoce, con la misma garantía y la forma <code>[ip:puerto] texto</code>, igual que en la versión 1. Dos líneas con <code>ConnectionResetError</code> ignoran el aviso que Windows entrega cuando el otro lado de un <i>socket</i> UDP ya no escucha.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Chat, versión 2: mensajes que no se pierden sobre UDP (puerto 5051).</span>
+<span class="ln"></span>
+<span class="ln">Cabecera propia de 3 bytes: tipo (0 DATOS, 1 ACK) y número de secuencia de 16 bits.</span>
+<span class="ln">Temporizador de 0,5 s por paquete. Con --ventana 1 es parar y esperar;</span>
+<span class="ln">con --ventana 8 es repetición selectiva.</span>
+<span class="ln"></span>
+<span class="ln">    python chat_v2_udp.py servidor --ventana 8 --perdida 0.2</span>
+<span class="ln">    python chat_v2_udp.py cliente --ventana 8 --perdida 0.2</span>
+<span class="ln">"""</span>
+<span class="ln">import argparse</span>
+<span class="ln">import random</span>
+<span class="ln">import socket</span>
+<span class="ln">import struct</span>
+<span class="ln">import sys</span>
+<span class="ln">import threading</span>
+<span class="ln">import time</span>
+<span class="ln"></span>
+<span class="ln">PUERTO = 5051</span>
+<span class="ln">CAB = struct.Struct("&gt;BH")          # tipo (1 byte) + secuencia (2 bytes), big-endian</span>
+<span class="ln">DATOS, ACK = 0, 1</span>
+<span class="ln">RTO = 0.5                           # segundos</span>
+<span class="ln">MOD = 65536</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">class Canal:</span>
+<span class="ln">    """Un sentido de ida y otro de vuelta con un par: emisor y receptor de repetición selectiva."""</span>
+<span class="ln"></span>
+<span class="ln">    def __init__(self, sock, par, ventana, perdida, entregar):</span>
+<span class="ln">        self.sock, self.par = sock, par</span>
+<span class="ln">        self.ventana, self.perdida, self.entregar = ventana, perdida, entregar</span>
+<span class="ln">        self.base = 0          # el más viejo sin acuse</span>
+<span class="ln">        self.sig = 0           # el próximo número que se usará</span>
+<span class="ln">        self.en_vuelo = {}     # seq -&gt; [carga, instante del último envío]</span>
+<span class="ln">        self.pendientes = []   # mensajes que esperan hueco en la ventana</span>
+<span class="ln">        self.esperado = 0      # receptor: el próximo número en orden</span>
+<span class="ln">        self.guardados = {}    # receptor: paquetes fuera de orden</span>
+<span class="ln">        self.cerrojo = threading.RLock()</span>
+<span class="ln">        self.enviados = self.retransmitidos = 0</span>
+<span class="ln"></span>
+<span class="ln">    def _tx(self, tipo, seq, carga=b""):</span>
+<span class="ln">        if random.random() &lt; self.perdida:      # pérdida simulada: el paquete "se pierde" en la red</span>
+<span class="ln">            return</span>
+<span class="ln">        self.sock.sendto(CAB.pack(tipo, seq) + carga, self.par)</span>
+<span class="ln"></span>
+<span class="ln">    def enviar(self, texto):</span>
+<span class="ln">        with self.cerrojo:</span>
+<span class="ln">            self.pendientes.append(texto.encode("utf-8"))</span>
+<span class="ln">            self._llenar()</span>
+<span class="ln"></span>
+<span class="ln">    def _llenar(self):</span>
+<span class="ln">        while self.pendientes and (self.sig - self.base) % MOD &lt; self.ventana:</span>
+<span class="ln">            carga = self.pendientes.pop(0)</span>
+<span class="ln">            self.en_vuelo[self.sig] = [carga, time.monotonic()]</span>
+<span class="ln">            self._tx(DATOS, self.sig, carga)</span>
+<span class="ln">            self.enviados += 1</span>
+<span class="ln">            self.sig = (self.sig + 1) % MOD</span>
+<span class="ln"></span>
+<span class="ln">    def vencidos(self):</span>
+<span class="ln">        """Retransmite solo los paquetes cuyo temporizador venció (repetición selectiva)."""</span>
+<span class="ln">        ahora = time.monotonic()</span>
+<span class="ln">        with self.cerrojo:</span>
+<span class="ln">            for seq, ent in self.en_vuelo.items():</span>
+<span class="ln">                if ahora - ent[1] &gt; RTO:</span>
+<span class="ln">                    ent[1] = ahora</span>
+<span class="ln">                    self._tx(DATOS, seq, ent[0])</span>
+<span class="ln">                    self.retransmitidos += 1</span>
+<span class="ln"></span>
+<span class="ln">    def libre(self):</span>
+<span class="ln">        with self.cerrojo:</span>
+<span class="ln">            return not self.en_vuelo and not self.pendientes</span>
+<span class="ln"></span>
+<span class="ln">    def recibir(self, tipo, seq, carga):</span>
+<span class="ln">        with self.cerrojo:</span>
+<span class="ln">            if tipo == ACK:</span>
+<span class="ln">                self.en_vuelo.pop(seq, None)</span>
+<span class="ln">                while self.base != self.sig and self.base not in self.en_vuelo:</span>
+<span class="ln">                    self.base = (self.base + 1) % MOD</span>
+<span class="ln">                self._llenar()</span>
+<span class="ln">                return</span>
+<span class="ln">            dist = (seq - self.esperado) % MOD</span>
+<span class="ln">            if dist &lt; self.ventana:                       # dentro de la ventana del receptor</span>
+<span class="ln">                self.guardados[seq] = carga</span>
+<span class="ln">                while self.esperado in self.guardados:    # entrega en orden</span>
+<span class="ln">                    self.entregar(self.guardados.pop(self.esperado).decode("utf-8"))</span>
+<span class="ln">                    self.esperado = (self.esperado + 1) % MOD</span>
+<span class="ln">                self._tx(ACK, seq)</span>
+<span class="ln">            elif dist &gt;= MOD - self.ventana:              # duplicado viejo: su ACK se perdió</span>
+<span class="ln">                self._tx(ACK, seq)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def temporizador(canales):</span>
+<span class="ln">    while True:</span>
+<span class="ln">        time.sleep(0.05)</span>
+<span class="ln">        for c in list(canales()):</span>
+<span class="ln">            c.vencidos()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def servidor(args):</span>
+<span class="ln">    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)</span>
+<span class="ln">    sock.bind(("127.0.0.1", PUERTO))</span>
+<span class="ln">    canales = {}</span>
+<span class="ln"></span>
+<span class="ln">    def hacer_entrega(par):</span>
+<span class="ln">        def entregar(texto):</span>
+<span class="ln">            linea = f"[{par[0]}:{par[1]}] {texto}"</span>
+<span class="ln">            print(linea, flush=True)</span>
+<span class="ln">            for c in list(canales.values()):</span>
+<span class="ln">                c.enviar(linea)</span>
+<span class="ln">        return entregar</span>
+<span class="ln"></span>
+<span class="ln">    threading.Thread(target=temporizador, args=(canales.values,), daemon=True).start()</span>
+<span class="ln">    print(f"Servidor UDP en 127.0.0.1:{PUERTO}, ventana {args.ventana}, pérdida {args.perdida}", flush=True)</span>
+<span class="ln">    while True:</span>
+<span class="ln">        try:</span>
+<span class="ln">            datos, par = sock.recvfrom(2048)</span>
+<span class="ln">        except ConnectionResetError:   # Windows avisa así que un par ya no escucha: se ignora</span>
+<span class="ln">            continue</span>
+<span class="ln">        if len(datos) &lt; CAB.size:</span>
+<span class="ln">            continue</span>
+<span class="ln">        tipo, seq = CAB.unpack(datos[:CAB.size])</span>
+<span class="ln">        if par not in canales:</span>
+<span class="ln">            canales[par] = Canal(sock, par, args.ventana, args.perdida, hacer_entrega(par))</span>
+<span class="ln">        canales[par].recibir(tipo, seq, datos[CAB.size:])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def cliente(args):</span>
+<span class="ln">    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)</span>
+<span class="ln">    sock.bind(("127.0.0.1", 0))   # puerto efímero que elige el sistema</span>
+<span class="ln">    canal = Canal(sock, (args.servidor, PUERTO), args.ventana, args.perdida,</span>
+<span class="ln">                  lambda t: print(t, flush=True))</span>
+<span class="ln">    threading.Thread(target=temporizador, args=(lambda: [canal],), daemon=True).start()</span>
+<span class="ln"></span>
+<span class="ln">    def escuchar():</span>
+<span class="ln">        while True:</span>
+<span class="ln">            try:</span>
+<span class="ln">                datos, _ = sock.recvfrom(2048)</span>
+<span class="ln">            except ConnectionResetError:</span>
+<span class="ln">                continue</span>
+<span class="ln">            if len(datos) &gt;= CAB.size:</span>
+<span class="ln">                tipo, seq = CAB.unpack(datos[:CAB.size])</span>
+<span class="ln">                canal.recibir(tipo, seq, datos[CAB.size:])</span>
+<span class="ln"></span>
+<span class="ln">    threading.Thread(target=escuchar, daemon=True).start()</span>
+<span class="ln">    inicio = time.monotonic()</span>
+<span class="ln">    for linea in sys.stdin:</span>
+<span class="ln">        canal.enviar(linea.rstrip("\n"))</span>
+<span class="ln">    while not canal.libre():</span>
+<span class="ln">        time.sleep(0.05)</span>
+<span class="ln">    duracion = time.monotonic() - inicio</span>
+<span class="ln">    time.sleep(args.espera)   # deja llegar lo que el servidor reenvía</span>
+<span class="ln">    print(f"enviados {canal.enviados}, retransmitidos {canal.retransmitidos}, "</span>
+<span class="ln">          f"todos confirmados en {duracion:.1f} s", file=sys.stderr)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    ap = argparse.ArgumentParser()</span>
+<span class="ln">    ap.add_argument("rol", choices=["servidor", "cliente"])</span>
+<span class="ln">    ap.add_argument("--ventana", type=int, default=8, help="1 = parar y esperar")</span>
+<span class="ln">    ap.add_argument("--perdida", type=float, default=0.0, help="probabilidad de perder cada paquete al enviarlo")</span>
+<span class="ln">    ap.add_argument("--servidor", default="127.0.0.1")</span>
+<span class="ln">    ap.add_argument("--espera", type=float, default=3.0, help="segundos de espera al final del cliente")</span>
+<span class="ln">    args = ap.parse_args()</span>
+<span class="ln">    (servidor if args.rol == "servidor" else cliente)(args)</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 163 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Mira lo que le falta, que es mucho. El temporizador es fijo, 0,5 s, sin importar si la red real tarda 2 ms o 2 s: demasiado corto provoca duplicados, demasiado largo causa esperas inútiles. No hay control de flujo ni de congestión: si el servidor tarda, la ventana de 8 sigue siendo 8; si la red se satura, el chat insistiría al mismo ritmo y empeoraría las cosas. No hay conexión, así que nadie se entera de cuándo el otro extremo se fue. Todo eso lo resuelve TCP, y por eso el capítulo siguiente reescribe el chat sobre él: casi nadie reescribe la confiabilidad a mano, y quien lo hace con razón, como QUIC, la construye con mucho más cuidado.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mide el efecto de la ventana con tu propio chat</h3></div><p>Vas a correr el chat versión 2 con pérdidas simuladas del 20 %, primero con ventana 1 (parar y esperar) y después con ventana 8. No toca la red: todo ocurre en <code>127.0.0.1</code>. Necesitas dos terminales. En la primera, <b>antes de guardar el archivo</b>, crea la carpeta de trabajo con su entorno virtual:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>mkdir redes\chat</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd redes\chat</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\Activate.ps1</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>mkdir -p redes/chat</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd redes/chat</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Guarda el código de arriba como <code>chat_v2_udp.py</code> dentro de <code>redes/chat</code> y, con el entorno activado, arranca el servidor con ventana 1:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python chat_v2_udp.py servidor --ventana 1 --perdida 0.2</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la segunda terminal, entra a la misma carpeta, activa el entorno virtual y corre el cliente, que envía 20 mensajes y mide cuánto tarda en recibir todos los acuses.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>1..20 | ForEach-Object { "mensaje $_" } | python chat_v2_udp.py cliente --ventana 1 --perdida 0.2</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>seq 1 20 | sed 's/^/mensaje /' | python chat_v2_udp.py cliente --ventana 1 --perdida 0.2</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Anota la última línea del cliente: cuántos paquetes se enviaron, cuántos se retransmitieron y en cuántos segundos quedó todo confirmado.</span></li><li><span>Detén el servidor con Ctrl+C, vuelve a arrancarlo con <code>--ventana 8</code> y repite el cliente con <code>--ventana 8</code>.</span></li><li><span>Repite las dos pruebas con <code>--perdida 0</code> en el servidor y en el cliente.</span></li></ol><p><b>Qué observar:</b> con ventana 8 el cliente termina en una fracción del tiempo de la ventana 1, porque no espera cada acuse; con 20 % de pérdida, la ventana 1 tarda varios segundos más, porque cada paquete perdido cuesta un temporizador completo de 0,5 s con la línea ociosa. Los números varían entre corridas, porque las pérdidas son al azar. Los mensajes llegan siempre completos y en orden, aunque se perdieran paquetes.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira el datagrama del chat con Wireshark</h3></div><p>Vas a capturar los datagramas del chat en tu propio equipo. Wireshark es gratuito y se descarga de wireshark.org; en Windows su instalador incluye Npcap, que permite capturar el tráfico de <code>127.0.0.1</code> con la interfaz «Adapter for loopback traffic capture». Necesitas el chat v2 de la práctica anterior (la carpeta <code>redes/chat</code> con el entorno virtual activado, en dos terminales). En la primera, arranca el servidor:</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python chat_v2_udp.py servidor --ventana 8</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Abre Wireshark y empieza a capturar en la interfaz de bucle local: «Adapter for loopback traffic capture» en Windows, <code>lo0</code> en macOS y <code>lo</code> en Linux. Escribe <code>udp.port == 5051</code> en el filtro de visualización. Con la captura en marcha, en la segunda terminal corre el cliente:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>1..5 | ForEach-Object { "mensaje $_" } | python chat_v2_udp.py cliente --ventana 8 --espera 1</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>seq 1 5 | sed 's/^/mensaje /' | python chat_v2_udp.py cliente --ventana 8 --espera 1</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Detén la captura y pulsa un paquete. Abre «User Datagram Protocol» y luego «Data».</span></li><li><span>Compara un paquete del cliente (puerto de destino 5051) con uno que sale del servidor (puerto de origen 5051).</span></li></ol><p><b>Qué observar:</b> en la cabecera UDP, el puerto de destino 5051, la longitud y la suma de verificación. En «Data», los primeros 3 bytes: <code>00 00 NN</code> para DATOS y <code>01 00 NN</code> para ACK, con NN el número de secuencia, que crece de a uno. Cada DATOS del cliente tiene su ACK del servidor, y el servidor reenvía cada mensaje de vuelta, con otro DATOS y otro ACK. Si lo repites con <code>--perdida 0.3</code> en ambos extremos, verás el mismo número de secuencia dos veces.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar de la región usaba un servicio de sondeo de sus equipos por UDP: un sistema central preguntaba el estado a miles de equipos de cliente en rondas. Funcionaba bien en las pruebas y fallaba en producción cuando la red se llenaba: algunas respuestas se perdían, el sistema central no lo sabía, y los informes quedaban incompletos sin ningún error visible. Se parcheó con una regla: si no llega respuesta en dos segundos, reintentar hasta tres veces, con un número en cada pregunta para ignorar respuestas duplicadas. Era, sin saberlo, parar y esperar con tres intentos. Después, para no tener mil preguntas esperando a la vez, se pasó a enviar lotes con una ventana, y alguien notó que estaban reescribiendo la mitad de TCP. La lección es la del capítulo: la confiabilidad no desaparece al elegir UDP; se mueve a la aplicación, que debe volver a escribirla, y bien.</p></div><div class="ml"><b>En la práctica</b><p><b>Antes de usar UDP, pregunta qué pasa si se pierde.</b> UDP es la elección correcta si el dato caduca (voz, video, una posición en un juego, una medición que se repite) o si la aplicación ya tiene su propia recuperación (DNS repite la consulta; QUIC reconstruye todo). Si la aplicación necesita que cada byte llegue en orden, usa TCP o QUIC antes de inventar un protocolo: los defectos que tendrá el tuyo (temporizadores fijos, ventanas que ignoran la congestión, números de secuencia que dan la vuelta) los resolvió TCP hace décadas. Y si usas UDP, mantén el datagrama por debajo de la <b>MTU</b> (<i>maximum transmission unit</i>, unidad máxima de transmisión) del camino (1.500 bytes menos las cabeceras): un datagrama que se fragmenta se pierde entero si se pierde un solo fragmento.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>La confiabilidad se construye con tres piezas: <b>numerar</b> cada paquete, <b>confirmar</b> los que llegan y <b>retransmitir</b> los que no se confirmaron a tiempo. Parar y esperar las usa con una ventana de 1, y por eso su utilización es (L/R) / (RTT + L/R): en un enlace con mucho retardo, casi nada (0,17 % por satélite). El <i>pipelining</i> mantiene muchos paquetes en vuelo; retroceso N se conforma con un receptor sin búfer y retransmite de más, mientras que repetición selectiva guarda lo que llega fuera de orden y reenvía solo lo perdido, a cambio de más estado. Y los números de secuencia se reutilizan, así que la ventana de repetición selectiva debe ser como máximo la mitad del espacio de números.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué identifica a un <i>socket</i> UDP y qué identifica a uno TCP?</summary><p>UDP, solo la dirección y el puerto de destino: un <i>socket</i> recibe datagramas de cualquier origen. TCP, la pareja completa de direcciones y puertos de origen y de destino, así que cada conexión tiene su <i>socket</i>.</p></details><details><summary>Un enlace de 10 Mbps con RTT de 600 ms y paquetes de 1.250 bytes, ¿qué utilización da parar y esperar y cuántos paquetes en vuelo hacen falta para llenarlo?</summary><p>L/R es 1 ms, así que U = 1/601 ≈ 0,17 %. Para llenar el enlace hacen falta 601 paquetes en vuelo: los 600 ms del viaje de ida y vuelta más el paquete que se está transmitiendo.</p></details><details><summary>¿Por qué el receptor de parar y esperar debe confirmar también los duplicados?</summary><p>Porque un duplicado suele significar que el ACK anterior se perdió. Si el receptor no lo confirmara, el emisor seguiría retransmitiendo para siempre. Lo confirma, pero no lo entrega otra vez a la aplicación, gracias al número de secuencia.</p></details><details><summary>Con ventana 4 se pierde el paquete 2 y ya se enviaron 3, 4 y 5. ¿Cuántos paquetes retransmiten retroceso N y repetición selectiva?</summary><p>Retroceso N reenvía 4 (2, 3, 4 y 5); repetición selectiva reenvía 1 (el 2), porque su receptor guardó 3, 4 y 5.</p></details><details><summary>¿Por qué con 4 números de secuencia la ventana de repetición selectiva no puede ser 3?</summary><p>Porque tras entregar 0, 1 y 2, el receptor espera 3, 0 o 1, y no puede distinguir un 0 nuevo de un 0 retransmitido si se perdieron los tres ACK. La ventana debe ser como máximo la mitad, 2.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>Cuando un NAT cambia una dirección o un puerto, ¿cómo corrige la suma de verificación sin recalcularla desde cero?<small>Pista: busca «incremental update of the Internet checksum <a href="https://www.rfc-editor.org/rfc/rfc1624" target="_blank" rel="noopener">RFC 1624</a>».</small></li><li>¿Qué es UDP-Lite y para qué servicios admite que lleguen datos con bits dañados?<small>Pista: busca «UDP-Lite <a href="https://www.rfc-editor.org/rfc/rfc3828" target="_blank" rel="noopener">RFC 3828</a> partial checksum».</small></li><li>¿Cómo hace el protocolo SCTP para ofrecer entrega confiable por mensajes y no por flujo de bytes?<small>Pista: busca «SCTP message-oriented reliable transport <a href="https://www.rfc-editor.org/rfc/rfc9260" target="_blank" rel="noopener">RFC 9260</a>».</small></li><li>¿Qué es un ataque de amplificación con UDP y por qué un protocolo sin conexión lo permite?<small>Pista: busca «UDP amplification attack reflection».</small></li><li>¿Qué es el <i>Maximum Segment Lifetime</i> y por qué TCP espera dos veces ese tiempo al cerrar una conexión?<small>Pista: busca «maximum segment lifetime TIME-WAIT <a href="https://www.rfc-editor.org/rfc/rfc9293" target="_blank" rel="noopener">RFC 9293</a>».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc768" target="_blank" rel="noopener">RFC 768: User Datagram Protocol <small>la definición de UDP, de 1980, en tres páginas, en inglés</small></a><a class="vid" href="https://gaia.cs.umass.edu/kurose_ross/index.php" target="_blank" rel="noopener">Computer Networking: A Top-Down Approach <small>Kurose y Ross, sitio del libro con animaciones de Go-Back-N y repetición selectiva, en inglés</small></a><a class="vid" href="https://book.systemsapproach.org/" target="_blank" rel="noopener">Computer Networks: A Systems Approach <small>Peterson y Davie, libro libre en línea, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc1071" target="_blank" rel="noopener">RFC 1071: Computing the Internet Checksum <small>cómo calcular la suma de verificación de Internet, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="07-lab-2"]');
+const $=s=>raiz.querySelector(s);
+function nf(x,d){const s=x.toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');}
+function g(x,d){return nf(x,d).replace(/(,\d*?)0+$/,'$1').replace(/,$/,'');}
+function bps(r){return r>=1e9?g(r/1e9,2)+' Gbps':r>=1e6?g(r/1e6,1)+' Mbps':g(r/1e3,0)+' kbps';}
+function tiempo(s){return s>=1?g(s,2)+' s':s>=1e-3?g(s*1e3,2)+' ms':g(s*1e6,1)+' µs';}
+function pct(x){const v=x*100;return v>=10?nf(v,1)+' %':v>=1?nf(v,2)+' %':v>=0.01?nf(v,2)+' %':nf(v,3)+' %';}
+const R=()=>Math.pow(10,6+(+$('#r7b-r').value)/10);
+function valores(){return {R:Math.round(R()),L:+$('#r7b-l').value*8,rtt:(+$('#r7b-rtt').value)/1000,W:Math.max(1,Math.round(+$('#r7b-w').value||1))};}
+function sim(q){
+  const tx=q.L/q.R,ciclo=q.rtt+tx,H=4*ciclo;
+  const ack=[];let fin=0,ocupado=0,i=0;
+  const tr=[];
+  while(i<400000){
+    let s=fin;
+    if(i>=q.W)s=Math.max(s,ack[i-q.W]);
+    if(s>=H)break;
+    ack[i]=s+tx+q.rtt;
+    ocupado+=Math.min(tx,H-s);
+    tr.push([s,Math.min(s+tx,H)]);
+    fin=s+tx;i++;
+  }
+  return {u:ocupado/H,tr,H,ciclo,n:i};
+}
+function calc(){
+  const q=valores();
+  $('#r7b-r-o').textContent=bps(q.R);
+  $('#r7b-l-o').textContent=nf(q.L/8,0)+' B';
+  $('#r7b-rtt-o').textContent=nf(q.rtt*1000,0)+' ms';
+  const tx=q.L/q.R;
+  const uf=Math.min(1,q.W*tx/(q.rtt+tx));
+  const wmax=Math.ceil(1+q.rtt/tx-1e-9);
+  const s=sim(q);
+  $('#r7b-tx').textContent=tiempo(tx);
+  $('#r7b-uf').textContent=pct(uf);
+  $('#r7b-us').textContent=pct(s.u);
+  $('#r7b-thr').textContent=bps(uf*q.R);
+  $('#r7b-wmax').textContent=nf(wmax,0);
+  const X=2*s.ciclo;let h='';
+  s.tr.filter(t=>t[0]<X).reduce((acc,t)=>{const u=acc[acc.length-1];if(u&&t[0]-u[1]<1e-12)u[1]=Math.min(t[1],X);else acc.push([t[0],Math.min(t[1],X)]);return acc;},[]).forEach(t=>{h+='<i style="left:'+(t[0]/X*100)+'%;width:'+((t[1]-t[0])/X*100)+'%"></i>';});
+  $('#r7b-pista').innerHTML=h;
+  $('#r7b-fin').textContent=tiempo(X);
+  let m='Con una ventana de <b>'+nf(q.W,0)+'</b> paquete'+(q.W>1?'s':'')+' el emisor usa <b>'+pct(uf)+'</b> del enlace ('+bps(uf*q.R)+' de '+bps(q.R)+'). ';
+  if(uf>=1)m+='El enlace está lleno: una ventana mayor no lo acelera, solo llena más la cola. ';
+  else m+='Para llenarlo harían falta <b>'+nf(wmax,0)+'</b> paquetes en vuelo (el producto ancho de banda por retardo dividido entre el tamaño del paquete, más uno). ';
+  if(q.W===1&&uf<0.05)m+='Con parar y esperar casi todo el tiempo el enlace está vacío: la capacidad no importa, manda el RTT. ';
+  if(Math.abs(s.u-uf)>0.02&&uf<1)m+='El simulador y la fórmula difieren porque la ventana de la barra no completa un ciclo. ';
+  $('#r7b-out').innerHTML='<span>'+m+'</span>';
+}
+function ajustar(r,l,rtt,w){$('#r7b-r').value=r;$('#r7b-l').value=l;$('#r7b-rtt').value=rtt;$('#r7b-w').value=w;calc();}
+$('#r7b-sat').addEventListener('click',()=>ajustar(10,1250,600,1));
+$('#r7b-fib').addEventListener('click',()=>ajustar(30,1500,30,1));
+$('#r7b-w1').addEventListener('click',()=>{$('#r7b-w').value=1;calc();});
+$('#r7b-wl').addEventListener('click',()=>{const q=valores();$('#r7b-w').value=Math.ceil(1+q.rtt/(q.L/q.R)-1e-9);calc();});
+['#r7b-r','#r7b-l','#r7b-rtt','#r7b-w'].forEach(id=>$(id).addEventListener('input',calc));
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="07-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const N=10,TX=3;
+let semilla=7,anim=null,forzar=null;
+function hash(a,b,c,d){let h=(a*374761393+b*668265263+c*2147483647+d*1274126177)|0;h=Math.imul(h^(h>>>13),1274126177);h^=h>>>16;h=Math.imul(h,2246822519);h^=h>>>13;return (h>>>0)/4294967296;}
+function nf(x,d){return x.toFixed(d).replace('.',',');}
+function sim(proto,W,p,D,sem,fuerza){
+  if(proto==='sw')W=1;
+  const RTO=2*D+5;
+  const perd=(tipo,n,k)=>{
+    if(fuerza&&tipo===0&&n===2&&k===0)return true;
+    if(fuerza&&!(tipo===0&&n===2&&k===0))return false;
+    return hash(sem,tipo,n,k)<p;
+  };
+  const datos=[],acks=[];
+  const llegaD={},llegaA={};
+  const intento={},intA={};
+  let base=0,next=0,exp=0,timer=null;
+  const acked=new Set(),buf=new Set(),ult={},cola=[],entreg={};
+  let proximoTx=0,t=0,fin=null,nEnt=0;
+  const add=(m,k,v)=>{(m[k]=m[k]||[]).push(v);};
+  function enviarAck(n,t0){
+    intA[n]=(intA[n]||0)+1;
+    const l=perd(1,n,intA[n]-1);
+    const a={t:t0,n,lost:l,llega:t0+D};
+    acks.push(a);if(!l)add(llegaA,t0+D,a);
+  }
+  for(t=0;t<2500;t++){
+    (llegaA[t]||[]).forEach(a=>{
+      if(proto==='sr'){acked.add(a.n);while(acked.has(base))base++;}
+      else if(a.n+1>base){base=a.n+1;timer=base<next?t:null;}
+    });
+    (llegaD[t]||[]).forEach(d=>{
+      const n=d.n;
+      if(proto==='sr'){
+        if(n<exp){enviarAck(n,t);}
+        else if(n<exp+W){buf.add(n);while(buf.has(exp)){entreg[exp]=t;exp++;nEnt++;}enviarAck(n,t);}
+      }else{
+        if(n===exp){entreg[exp]=t;exp++;nEnt++;enviarAck(n,t);}
+        else if(exp>0){enviarAck(exp-1,t);}
+      }
+    });
+    if(base>=N&&fin===null){fin=t;break;}
+    if(proto!=='sr'){
+      if(timer!==null&&t-timer>=RTO&&base<next){
+        for(let n=next-1;n>=base;n--){const i=cola.indexOf(n);if(i>=0)cola.splice(i,1);}
+        for(let n=base;n<next;n++)cola.push(n);
+        timer=t;
+      }
+    }else{
+      for(let n=base;n<next;n++){if(!acked.has(n)&&t-ult[n]>=RTO&&cola.indexOf(n)<0)cola.push(n);}
+    }
+    if(t>=proximoTx){
+      let n=null,retr=false;
+      while(cola.length){const c=cola.shift();if(proto==='sr'&&acked.has(c))continue;if(c<base)continue;n=c;retr=true;break;}
+      if(n===null&&next<N&&next-base<W){n=next++;}
+      if(n!==null){
+        intento[n]=(intento[n]||0)+1;
+        const l=perd(0,n,intento[n]-1);
+        const d={t,n,lost:l,retr,llega:t+TX+D};
+        datos.push(d);ult[n]=t;
+        if(!l)add(llegaD,t+TX+D,d);
+        if(proto!=='sr'&&timer===null)timer=t;
+        proximoTx=t+TX;
+      }
+    }
+  }
+  const T=fin===null?t:fin;
+  return {datos,acks,entreg,T,tx:datos.length,retx:datos.filter(d=>d.retr).length,ok:fin!==null,D,TX,RTO};
+}
+const NOM={sw:'Parar y esperar',gbn:'Retroceso N',sr:'Repetición selectiva'};
+function dibujar(r,corte){
+  const svg=$('#r7a-svg');
+  const W=900,top=50,xs=150,xr=640;
+  const sc=Math.max(1.2,Math.min(7,440/(r.T+r.D+2)));
+  const H=top+(r.T+r.D+4)*sc+30;
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  let s='<defs><clipPath id="r7a-clip"><rect x="0" y="0" width="'+W+'" height="'+(corte===null?H:corte)+'"/></clipPath></defs>';
+  s+='<text x="'+xs+'" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">Emisor</text>';
+  s+='<text x="'+xr+'" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">Receptor</text>';
+  s+='<line x1="'+xs+'" y1="32" x2="'+xs+'" y2="'+(H-10)+'" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 5"/>';
+  s+='<line x1="'+xr+'" y1="32" x2="'+xr+'" y2="'+(H-10)+'" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 5"/>';
+  s+='<text x="20" y="'+(top-6)+'" font-size="10" fill="var(--muted)">tiempo ↓</text>';
+  s+='<g clip-path="url(#r7a-clip)">';
+  const Y=t=>top+t*sc;
+  r.datos.forEach(d=>{
+    const y1=Y(d.t),y2=Y(d.llega);
+    const dash=d.retr?' stroke-dasharray="6 4"':'';
+    if(d.lost){const xf=xs+(xr-xs)*0.62,yf=y1+(y2-y1)*0.62;
+      s+='<line x1="'+xs+'" y1="'+y1+'" x2="'+xf+'" y2="'+yf+'" stroke="var(--c-tra)" stroke-width="2"'+dash+'/>';
+      s+='<path d="M'+(xf-6)+' '+(yf-6)+'L'+(xf+6)+' '+(yf+6)+'M'+(xf-6)+' '+(yf+6)+'L'+(xf+6)+' '+(yf-6)+'" stroke="var(--c-apl)" stroke-width="2.6"/>';
+    }else{
+      s+='<line x1="'+xs+'" y1="'+y1+'" x2="'+xr+'" y2="'+y2+'" stroke="var(--c-tra)" stroke-width="2"'+dash+'/>';
+      s+='<path d="M'+xr+' '+y2+'l-9 -3.5v7z" fill="var(--c-tra)" transform="rotate('+(Math.atan2(y2-y1,xr-xs)*180/Math.PI)+' '+xr+' '+y2+')"/>';
+    }
+    s+='<text x="'+(xs-8)+'" y="'+(y1+4)+'" text-anchor="end" font-size="11" font-weight="700" fill="var(--c-tra)">'+d.n+(d.retr?'*':'')+'</text>';
+  });
+  r.acks.forEach(a=>{
+    const y1=Y(a.t),y2=Y(a.llega);
+    if(a.lost){const xf=xr+(xs-xr)*0.62,yf=y1+(y2-y1)*0.62;
+      s+='<line x1="'+xr+'" y1="'+y1+'" x2="'+xf+'" y2="'+yf+'" stroke="var(--c-enl)" stroke-width="1.6"/>';
+      s+='<path d="M'+(xf-5)+' '+(yf-5)+'L'+(xf+5)+' '+(yf+5)+'M'+(xf-5)+' '+(yf+5)+'L'+(xf+5)+' '+(yf-5)+'" stroke="var(--c-apl)" stroke-width="2.4"/>';
+    }else{
+      s+='<line x1="'+xr+'" y1="'+y1+'" x2="'+xs+'" y2="'+y2+'" stroke="var(--c-enl)" stroke-width="1.6"/>';
+      s+='<path d="M'+xs+' '+y2+'l9 -3.5v7z" fill="var(--c-enl)" transform="rotate('+(Math.atan2(y2-y1,xs-xr)*180/Math.PI-180)+' '+xs+' '+y2+')"/>';
+    }
+  });
+  Object.keys(r.entreg).forEach(n=>{
+    s+='<text x="'+(xr+12)+'" y="'+(Y(r.entreg[n])+4)+'" font-size="11" font-weight="700" fill="var(--c-enl)">entrega '+n+'</text>';
+  });
+  s+='</g>';
+  svg.innerHTML=s;
+}
+function params(){return {proto:$('#r7a-proto').value,W:+$('#r7a-w').value,p:+$('#r7a-p').value/100,D:+$('#r7a-d').value};}
+function calc(corte){
+  const q=params();
+  $('#r7a-p-o').textContent=Math.round(q.p*100)+' %';
+  $('#r7a-d-o').textContent=q.D+' ticks';
+  const wOut=q.proto==='sw'?1:q.W;
+  $('#r7a-w-o').textContent=wOut+(q.proto==='sw'?' (fija)':'');
+  $('#r7a-w').disabled=q.proto==='sw';
+  const R={};
+  ['sw','gbn','sr'].forEach(k=>{R[k]=sim(k,q.W,q.p,q.D,semilla,forzar);});
+  const r=R[q.proto];
+  dibujar(r,corte===undefined?null:corte);
+  $('#r7a-filas').innerHTML=['sw','gbn','sr'].map(k=>{const x=R[k];const u=x.ok?nf(N*TX/x.T*100,1)+' %':'no termina';
+    return '<tr'+(k===q.proto?' class="sel"':'')+'><td>'+NOM[k]+(k==='sw'?' (W=1)':' (W='+q.W+')')+'</td><td>'+x.T+' ticks</td><td>'+x.tx+'</td><td>'+x.retx+'</td><td>'+u+'</td></tr>';}).join('');
+  const sw=R.sw,g=R.gbn,sr=R.sr;
+  let m='<b>'+NOM[q.proto]+'</b>: los 10 paquetes llegan en orden en '+r.T+' ticks, con '+r.tx+' envíos ('+r.retx+' retransmitidos). ';
+  if(q.p===0&&!forzar){m+='Sin pérdidas no hay retransmisiones: lo único que cambia es la velocidad. Con ventana 1 el emisor espera un viaje de ida y vuelta por paquete; con ventana '+q.W+' los envía de corrido. ';}
+  else if(q.proto==='gbn'&&g.retx>sr.retx){m+='Retroceso N reenvió '+g.retx+' paquetes y repetición selectiva solo '+sr.retx+': el receptor de retroceso N descarta lo que llega después de un hueco y el emisor lo manda otra vez. ';}
+  else if(q.proto==='sr'){m+='Repetición selectiva reenvía solo lo que se perdió ('+sr.retx+') frente a '+g.retx+' de retroceso N. ';}
+  else if(q.proto==='sw'){m+='Con ventana 1 cada pérdida cuesta un temporizador completo ('+r.RTO+' ticks) en el que el enlace está vacío. ';}
+  if(q.p>0&&q.proto!=='sw'&&sr.T>g.T){m+='Con esta semilla repetición selectiva tarda más que retroceso N ('+sr.T+' frente a '+g.T+' ticks): un ACK perdido penaliza a la selectiva, que espera el temporizador de ese paquete, mientras que el acuse acumulativo de retroceso N lo cubre el siguiente. ';}
+  if(q.D>=15&&q.proto==='sw')m+='Con este retardo, el emisor casi nunca está transmitiendo. ';
+  $('#r7a-out').innerHTML='<span>'+m+'</span>';
+  return r;
+}
+function parar(){if(anim){cancelAnimationFrame(anim);anim=null;}}
+function reproducir(){
+  parar();
+  const r=calc(0);
+  if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches){calc();return;}
+  const svg=$('#r7a-svg');const H=+svg.getAttribute('viewBox').split(' ')[3];
+  const t0=performance.now(),dur=Math.max(2500,r.T*45);
+  function paso(now){
+    const f=Math.min(1,(now-t0)/dur);
+    const c=svg.querySelector('#r7a-clip rect');if(c)c.setAttribute('height',H*f);
+    if(f<1)anim=requestAnimationFrame(paso);else anim=null;
+  }
+  anim=requestAnimationFrame(paso);
+}
+['#r7a-proto','#r7a-p','#r7a-d','#r7a-w'].forEach(id=>$(id).addEventListener('input',()=>{parar();forzar=null;calc();}));
+$('#r7a-play').addEventListener('click',reproducir);
+$('#r7a-todo').addEventListener('click',()=>{parar();calc();});
+$('#r7a-semilla').addEventListener('click',()=>{parar();forzar=null;semilla=semilla+1;calc();});
+$('#r7a-ejemplo').addEventListener('click',()=>{parar();forzar=true;$('#r7a-p').value=0;$('#r7a-d').value=6;$('#r7a-w').value=4;if($('#r7a-proto').value==='sw')$('#r7a-proto').value='sr';calc();});
+calc();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Capas y medidas · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="capas-y-medidas">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 02 DE 14</span><h1>Capas, el principio de extremo a extremo y los números de una red</h1><p class="lede">El chat del capítulo 1 corre en tu computador y todo es instantáneo. Cuando el servidor viva a mil kilómetros, cada mensaje tendrá un precio medible: tiempo en el cable, tiempo esperando turno y a veces nada, porque se perdió. Este capítulo da el vocabulario y los números con los que se razona sobre cualquier red: por qué Internet está hecha en capas, por qué reparte los paquetes sin reservar nada y cómo se calcula cuánto tarda un paquete.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Las capas como contrato: encapsulación y cabeceras (la explicación con analogías está en Cómo funciona un telco)</h2><div class="prose"><p>Una red es demasiado grande para que un solo diseñador la entienda completa. La respuesta de la ingeniería es dividirla en <b>capas</b> (<i>layers</i>): cada una ofrece un servicio a la de arriba, usa el servicio de la de abajo y esconde cómo lo hace. Una capa es, ante todo, un <b>contrato</b>: «tú me das esto, yo te doy aquello». Quien cambie lo de adentro sin romper el contrato no rompe nada de lo demás. Las analogías para entender las capas, con ejemplos cotidianos, están en <a href="https://aaramirez.github.io/telco/03-capas.html" target="_blank" rel="noopener">Capas</a> de Cómo funciona un telco; aquí se dan por vistas y se usan con números.</p><p>El modelo de referencia de cinco capas, que usan casi todos los libros de redes, es este:</p><div class="tbl"><table><thead><tr><th>Capa</th><th>Qué entrega</th><th>Unidad de datos</th><th>Ejemplos</th><th>Capítulo</th></tr></thead><tbody><tr><td><b>Aplicación</b> (<i>application</i>)</td><td>Servicios al usuario</td><td>mensaje</td><td>HTTP (<i>Hypertext Transfer Protocol</i>), DNS (<i>Domain Name System</i>), el chat</td><td>1, 11</td></tr><tr><td><b>Transporte</b> (<i>transport</i>)</td><td>Conversación entre procesos</td><td>segmento o datagrama</td><td>TCP (<i>Transmission Control Protocol</i>), UDP (<i>User Datagram Protocol</i>), QUIC (nombre propio, de <i>Quick UDP Internet Connections</i>)</td><td>7 a 10</td></tr><tr><td><b>Red</b> (<i>network</i>)</td><td>Llevar paquetes entre equipos, de red en red</td><td>paquete</td><td>IP (<i>Internet Protocol</i>)</td><td>4 a 6</td></tr><tr><td><b>Enlace</b> (<i>link</i>)</td><td>Llevar tramas al vecino</td><td>trama</td><td>Ethernet, Wi-Fi</td><td>3</td></tr><tr><td><b>Física</b> (<i>physical</i>)</td><td>Poner bits en el medio</td><td>bit</td><td>fibra, cobre, radio</td><td>—</td></tr></tbody></table></div><p>El modelo de siete capas <b>OSI</b> (<i>Open Systems Interconnection</i>, interconexión de sistemas abiertos) que publicó la ISO (<i>International Organization for Standardization</i>, organización internacional de normalización) agrega presentación y sesión. Se usa para dar nombre a las capas, pero Internet nunca lo implementó: lo que corre son TCP/IP y sus parientes.</p><p>Cuando un programa envía datos, cada capa los envuelve con su propia <b>cabecera</b> (<i>header</i>): los datos de control que esa capa necesita para hacer su trabajo en el otro extremo. Eso se llama <b>encapsulación</b> (<i>encapsulation</i>). En el extremo receptor, cada capa lee su cabecera, la quita y entrega lo que queda a la de arriba.</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en una carta dentro de varios sobres. Escribes el mensaje y lo metes en un sobre con el nombre del destinatario (la cabecera del transporte: para qué proceso va). Ese sobre va dentro de otro con la dirección de la ciudad (la de red). Y ese, dentro de la bolsa del cartero del barrio, con el nombre de la siguiente estación (la de enlace). Cada quien abre solo el sobre que le corresponde.</p></div><div class="prose"><p>El mensaje del chat más corto, <code>hola\n</code>, tiene 5 bytes. Esto es lo que ocurre con él en el extremo A, sin opciones y con las cabeceras mínimas:</p></div><figure class="fig fig-capas" id="02-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:760px" role="img" aria-label="Encapsulación de un mensaje del chat de 5 bytes, hola con salto de línea. La aplicación entrega 5 bytes. TCP agrega 20 bytes de cabecera y forma un segmento de 25 bytes. IP agrega 20 bytes y forma un paquete de 45 bytes. Ethernet agrega 14 bytes de cabecera, 1 byte de relleno para llegar al mínimo de 46 bytes de carga y 4 bytes de comprobación, y forma una trama de 64 bytes. En el cable se suman además 8 bytes de preámbulo y 12 de silencio entre tramas, 84 en total." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r02a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r02a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r02a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r02a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r02a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r02a-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN MENSAJE DE 5 BYTES SE CONVIERTE EN 64 BYTES POR EL CABLE: CADA CAPA ENVUELVE A LA ANTERIOR</text>
+<text x="30" y="72" class="t t-s t-b" text-anchor="start">Aplicación</text>
+<rect x="150" y="50" width="45" height="34" class="c-apl"/>
+<text x="172.5" y="71" class="t t-s t-b" text-anchor="middle">5</text>
+<text x="205" y="71" class="t t-s t-mono" text-anchor="start">5 B: «hola\n»</text>
+<text x="30" y="132" class="t t-s t-b" text-anchor="start">Transporte</text>
+<rect x="150" y="110" width="180" height="34" class="c-tra"/>
+<text x="240" y="131" class="t t-s t-b" text-anchor="middle">TCP 20</text>
+<rect x="330" y="110" width="45" height="34" class="c-apl"/>
+<text x="352.5" y="131" class="t t-s t-b" text-anchor="middle">5</text>
+<text x="385" y="131" class="t t-s t-mono" text-anchor="start">25 B: segmento</text>
+<text x="30" y="192" class="t t-s t-b" text-anchor="start">Red</text>
+<rect x="150" y="170" width="180" height="34" class="c-red"/>
+<text x="240" y="191" class="t t-s t-b" text-anchor="middle">IP 20</text>
+<rect x="330" y="170" width="180" height="34" class="c-tra"/>
+<text x="420" y="191" class="t t-s t-b" text-anchor="middle">TCP 20</text>
+<rect x="510" y="170" width="45" height="34" class="c-apl"/>
+<text x="532.5" y="191" class="t t-s t-b" text-anchor="middle">5</text>
+<text x="565" y="191" class="t t-s t-mono" text-anchor="start">45 B: paquete</text>
+<text x="30" y="252" class="t t-s t-b" text-anchor="start">Enlace</text>
+<rect x="150" y="230" width="126" height="34" class="c-enl"/>
+<text x="213" y="251" class="t t-s t-b" text-anchor="middle">Eth 14</text>
+<rect x="276" y="230" width="180" height="34" class="c-red"/>
+<text x="366" y="251" class="t t-s t-b" text-anchor="middle">IP 20</text>
+<rect x="456" y="230" width="180" height="34" class="c-tra"/>
+<text x="546" y="251" class="t t-s t-b" text-anchor="middle">TCP 20</text>
+<rect x="636" y="230" width="45" height="34" class="c-apl"/>
+<text x="658.5" y="251" class="t t-s t-b" text-anchor="middle">5</text>
+<rect x="681" y="230" width="9" height="34" class="caja"/>
+<rect x="690" y="230" width="36" height="34" class="c-enl"/>
+<text x="736" y="251" class="t t-s t-mono" text-anchor="start">64 B: trama</text>
+<text x="685.5" y="280" class="t t-xs t-m" text-anchor="middle">↑ relleno 1</text>
+<text x="716" y="296" class="t t-xs t-m" text-anchor="middle">↑ CRC 4</text>
+<rect x="150" y="310" width="260" height="56" rx="6" class="caja"/>
+<text x="280" y="327" class="t t-b" text-anchor="middle">En el cable, además:</text>
+<text x="280" y="342" class="t t-s" text-anchor="middle">8 B de preámbulo + 12 B de silencio</text>
+<text x="280" y="357" class="t t-s" text-anchor="middle">= 84 B por un mensaje de 5 B</text>
+<rect x="440" y="310" width="420" height="56" rx="6" class="caja"/>
+<text x="650" y="327" class="t t-b" text-anchor="middle">Las cabeceras no son un lujo</text>
+<text x="650" y="342" class="t t-s" text-anchor="middle">cada capa dice «para quién» en su nivel:</text>
+<text x="650" y="357" class="t t-s" text-anchor="middle">proceso (puerto), equipo (IP) y vecino (MAC)</text>
+</svg></div><figcaption><b>Encapsulación de <code>hola\n</code>.</b> La aplicación entrega 5 bytes. TCP agrega 20 bytes de cabecera (segmento de 25), IP agrega otros 20 (paquete de 45) y Ethernet agrega 14 de cabecera, 4 de comprobación (CRC, <i>cyclic redundancy check</i>) y 1 de relleno para llegar al mínimo de 64 bytes por trama. En el cable, el preámbulo (8 bytes) y el silencio entre tramas (12) suman 84 bytes por un mensaje de 5.</figcaption></figure><div class="prose"><p>Hay dos cifras que conviene memorizar. Las cabeceras mínimas de TCP e IP suman 40 bytes: si cada mensaje del chat tuviera 5 bytes, casi el 89 % de lo que viaja sería cabecera. Y una trama Ethernet con carga máxima (1.500 bytes de IP) ocupa 1.538 bytes en el cable, de los cuales 1.460 son datos de TCP: el 94,9 % es útil. Los mensajes pequeños pagan mucho más por cada byte útil que las transferencias grandes, y eso explica decisiones de diseño que verás en los capítulos 8 y 10.</p><p>Dentro de una máquina, cada capa también tiene un <b>servicio</b> que ofrece hacia arriba y un <b>protocolo</b> (<i>protocol</i>) que habla con su igual en el otro extremo. Distinguir las dos cosas evita una confusión frecuente: TCP del extremo A habla con TCP del servidor (protocolo, horizontal), y lo hace usando los servicios de IP (vertical, hacia abajo). Los <i>sockets</i> del capítulo 1 son el servicio que el transporte ofrece a la aplicación.</p></div></section>
+<section><h2>El principio de extremo a extremo (Saltzer, Reed y Clark, 1984) y la cintura delgada de IP</h2><div class="prose"><p>Una pregunta de diseño recorre todo el curso: ¿qué debe hacer la red y qué debe hacer cada extremo? En 1984, Jerome Saltzer, David Reed y David Clark formularon una respuesta en el artículo <i>End-to-End Arguments in System Design</i>. El principio dice, en esencia: <b>una función que solo puede implementarse completa y correctamente con el conocimiento de las aplicaciones en los extremos no debe ponerse en la red</b>, aunque la red pueda ayudar a hacerla más eficiente.</p><p>Su ejemplo clásico es una transferencia de archivos. Cada enlace puede comprobar con un CRC que las tramas no se dañaron. Pero un bit puede corromperse dentro de la memoria de un enrutador (<i>router</i>, el equipo que reenvía paquetes entre redes), o el disco puede escribir mal el archivo: ningún enlace lo vería. La única comprobación que de verdad protege el archivo es la del extremo final, que compara el archivo recibido con el original. Si el extremo igual tiene que comprobarlo, la comprobación de cada enlace es solo una optimización (evita retransmitir cosas que ya vienen dañadas), no una garantía.</p><p>Este principio explica una decisión que parece sorprendente: <b>IP no promete nada</b>. Un paquete puede perderse, duplicarse o llegar en otro orden, y la red no se disculpa. Es el servicio de <b>mejor esfuerzo</b> (<i>best effort</i>). Lo que hay que garantizar (la entrega confirmada, el orden, el cifrado) lo hacen los extremos, con TCP, con TLS (<i>Transport Layer Security</i>) o con la propia aplicación. El chat versión 2 hará justo eso, sobre UDP.</p></div><figure class="fig fig-esquema" id="02-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="El reloj de arena de Internet. Arriba, muchas aplicaciones: web, chat, correo, DNS, video, juegos. Debajo, los transportes TCP, UDP y QUIC. En el centro, una sola capa angosta: IP. Debajo, de nuevo muchas tecnologías de enlace: Ethernet, Wi-Fi, fibra GPON, 5G, cable coaxial. A la derecha, el principio de extremo a extremo: las funciones que solo el extremo puede garantizar, como confirmar la entrega, cifrar y comprobar la integridad, se hacen en los extremos y no dentro de la red." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r02b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r02b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r02b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r02b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r02b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r02b-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA CINTURA DELGADA: TODO SOBRE IP, IP SOBRE TODO</text>
+<rect x="30" y="50" width="93.3333" height="44" rx="6" class="c-apl"/>
+<text x="76.6667" y="76" class="t t-s" text-anchor="middle">Web</text>
+<rect x="131.333" y="50" width="93.3333" height="44" rx="6" class="c-apl"/>
+<text x="178" y="76" class="t t-s" text-anchor="middle">Chat</text>
+<rect x="232.667" y="50" width="93.3333" height="44" rx="6" class="c-apl"/>
+<text x="279.333" y="76" class="t t-s" text-anchor="middle">Correo</text>
+<rect x="334" y="50" width="93.3333" height="44" rx="6" class="c-apl"/>
+<text x="380.667" y="76" class="t t-s" text-anchor="middle">DNS</text>
+<rect x="435.333" y="50" width="93.3333" height="44" rx="6" class="c-apl"/>
+<text x="482" y="76" class="t t-s" text-anchor="middle">Video</text>
+<rect x="536.667" y="50" width="93.3333" height="44" rx="6" class="c-apl"/>
+<text x="583.333" y="76" class="t t-s" text-anchor="middle">Juegos</text>
+<rect x="120" y="116" width="134.667" height="44" rx="6" class="c-tra"/>
+<text x="187.333" y="142" class="t t-s" text-anchor="middle">TCP</text>
+<rect x="262.667" y="116" width="134.667" height="44" rx="6" class="c-tra"/>
+<text x="330" y="142" class="t t-s" text-anchor="middle">UDP</text>
+<rect x="405.333" y="116" width="134.667" height="44" rx="6" class="c-tra"/>
+<text x="472.667" y="142" class="t t-s" text-anchor="middle">QUIC</text>
+<rect x="240" y="182" width="180" height="50" rx="6" class="c-red"/>
+<text x="330" y="203.5" class="t t-b" text-anchor="middle">IP</text>
+<text x="330" y="218.5" class="t t-xs" text-anchor="middle">la cintura</text>
+<rect x="30" y="254" width="113.6" height="44" rx="6" class="c-enl"/>
+<text x="86.8" y="280" class="t t-s" text-anchor="middle">Ethernet</text>
+<rect x="151.6" y="254" width="113.6" height="44" rx="6" class="c-enl"/>
+<text x="208.4" y="280" class="t t-s" text-anchor="middle">Wi-Fi</text>
+<rect x="273.2" y="254" width="113.6" height="44" rx="6" class="c-enl"/>
+<text x="330" y="280" class="t t-s" text-anchor="middle">Fibra GPON</text>
+<rect x="394.8" y="254" width="113.6" height="44" rx="6" class="c-enl"/>
+<text x="451.6" y="280" class="t t-s" text-anchor="middle">5G</text>
+<rect x="516.4" y="254" width="113.6" height="44" rx="6" class="c-enl"/>
+<text x="573.2" y="280" class="t t-s" text-anchor="middle">Cable</text>
+<rect x="120" y="320" width="134.667" height="36" rx="6" class="c-fis"/>
+<text x="187.333" y="342" class="t t-s" text-anchor="middle">cobre</text>
+<rect x="262.667" y="320" width="134.667" height="36" rx="6" class="c-fis"/>
+<text x="330" y="342" class="t t-s" text-anchor="middle">fibra</text>
+<rect x="405.333" y="320" width="134.667" height="36" rx="6" class="c-fis"/>
+<text x="472.667" y="342" class="t t-s" text-anchor="middle">radio</text>
+<line x1="330" y1="94" x2="330" y2="116" class="ln" marker-end="url(#r02b-m)" style="stroke-width:1.2"/>
+<line x1="330" y1="160" x2="330" y2="182" class="ln" marker-end="url(#r02b-m)" style="stroke-width:1.2"/>
+<line x1="330" y1="232" x2="330" y2="254" class="ln" marker-end="url(#r02b-m)" style="stroke-width:1.2"/>
+<text x="330" y="390" class="t t-s" text-anchor="middle">Con una sola capa en el centro, cualquier aplicación nueva funciona</text>
+<text x="330" y="408" class="t t-s" text-anchor="middle">sobre cualquier tecnología nueva sin pedir permiso a nadie.</text>
+<rect x="670" y="50" width="200" height="190" rx="6" class="caja"/>
+<text x="770" y="104" class="t t-b" text-anchor="middle">Extremo a extremo</text>
+<text x="770" y="119" class="t t-xs" text-anchor="middle">(Saltzer, Reed y Clark, 1984)</text>
+<text x="770" y="134" class="t t-s" text-anchor="middle"></text>
+<text x="770" y="149" class="t t-s" text-anchor="middle">confirmar que llegó</text>
+<text x="770" y="164" class="t t-s" text-anchor="middle">cifrar el contenido</text>
+<text x="770" y="179" class="t t-s" text-anchor="middle">comprobar que no cambió</text>
+<text x="770" y="194" class="t t-s t-b" text-anchor="middle">= decisión de los extremos</text>
+<rect x="670" y="262" width="200" height="94" rx="6" class="caja"/>
+<text x="770" y="290.5" class="t t-b" text-anchor="middle">La red intermedia</text>
+<text x="770" y="305.5" class="t t-s" text-anchor="middle">solo reenvía paquetes,</text>
+<text x="770" y="320.5" class="t t-s" text-anchor="middle">lo mejor que puede</text>
+<text x="770" y="335.5" class="t t-xs" text-anchor="middle">(best effort)</text>
+</svg></div><figcaption><b>El reloj de arena de Internet.</b> Arriba hay muchas aplicaciones y varios transportes; abajo hay muchas tecnologías de enlace; en el centro, una sola capa angosta, IP. A la derecha, qué se deja a los extremos según el principio de extremo a extremo y qué hace la red.</figcaption></figure><div class="prose"><p>La forma de reloj de arena se llama la <b>cintura delgada</b> (<i>narrow waist</i>) de Internet. Steve Deering la describió así a finales de los años 90: todo lo que se construya arriba usa IP, y todo lo que se construya abajo ofrece IP. Por eso un chat escrito hoy funciona sobre una fibra, el Wi-Fi o una red móvil que se inventó después de escribir el chat. Y por eso nuevas tecnologías de enlace (Wi-Fi 6, 5G) llegan a todas las aplicaciones sin cambiarlas. El precio es que la cintura es difícil de mover: cambiar IP exige que cambie toda la red. La transición a IPv6 (<i>Internet Protocol version 6</i>, versión 6 del protocolo de Internet) lleva décadas y todavía no termina; la sección sobre IP del capítulo 4 y la de QUIC del capítulo 10 vuelven sobre este problema.</p><p>La cintura delgada también tiene excepciones: las cajas intermedias (<i>middleboxes</i>) como los NAT (<i>Network Address Translation</i>) y los cortafuegos (<i>firewalls</i>) violan el principio, porque miran y cambian cosas que solo debían ver los extremos. Es el tema del capítulo 12.</p></div></section>
+<section><h2>Conmutación de circuitos y de paquetes: multiplexación estadística</h2><div class="prose"><p>¿Cómo se comparte una red entre muchos usuarios? Hay dos grandes formas.</p><p>En la <b>conmutación de circuitos</b> (<i>circuit switching</i>), la red <b>reserva</b> una capacidad fija para cada conversación antes de que empiece. Así funcionó el teléfono: una llamada recibía un canal de 64 kbps de extremo a extremo, y mientras durara la llamada nadie más podía usarlo, aunque los dos callaran. Es predecible, pero desperdicia.</p><p>En la <b>conmutación de paquetes</b> (<i>packet switching</i>), no se reserva nada. Cada mensaje se divide en paquetes que llevan su destino en la cabecera. Cada router los recibe completos, los guarda un momento, mira el destino y los envía al siguiente: se llama <b>almacenar y reenviar</b> (<i>store-and-forward</i>). Los paquetes de todas las conversaciones se mezclan en el mismo enlace según llegan. La idea la formularon de forma independiente Paul Baran en los Estados Unidos y Donald Davies en el Reino Unido, en los años 60, y la primera red que la usó a gran escala fue ARPANET (<i>Advanced Research Projects Agency Network</i>, red de la agencia de proyectos de investigación avanzada de los Estados Unidos), a partir de 1969.</p></div><div class="analogia"><b>Imagínalo así</b><p>La conmutación de circuitos es un restaurante donde cada cliente reserva una mesa: si no viene, la mesa queda vacía; si llegan más clientes que mesas, se les rechaza. La conmutación de paquetes es una fila para una barra común: nadie reserva, todos esperan en una sola fila, y mientras haya lugar nadie se queda sin atender. A cambio, en hora pico se espera.</p></div><div class="prose"><p>La ventaja de los paquetes viene de la <b>multiplexación estadística</b> (<i>statistical multiplexing</i>): como los usuarios no hablan todos a la vez, se puede atender a más de los que cabrían con reservas. Un ejemplo numérico. Un enlace de 1 Mbps lo comparten usuarios que, cuando están activos, envían a 100 kbps, y que están activos el 10 % del tiempo.</p><ul><li>Con circuitos, se reserva 100 kbps por usuario: caben <b>10</b>, aunque casi siempre estén callados.</li><li>Con paquetes, imagina 35 usuarios. El número que está activo a la vez sigue una distribución binomial con 35 intentos y probabilidad 0,1: en promedio, 3,5. Solo si 11 o más están activos a la vez, la demanda pasa de 1 Mbps. Esa probabilidad es de <b>0,0004</b>, cuatro décimas de milésima: el enlace queda con una cola corta de paquetes esperando menos del 0,05 % del tiempo.</li></ul></div><figure class="fig fig-comparacion" id="02-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 450" style="min-width:760px" role="img" aria-label="Conmutación de circuitos frente a conmutación de paquetes en un enlace de 1 Mbps con usuarios de 100 kbps que están activos el 10 por ciento del tiempo. Con circuitos se reserva un canal fijo por usuario y caben solo 10 usuarios. Con paquetes, 35 usuarios comparten el enlace: el número de usuarios activos a la vez sigue una distribución binomial con media 3,5 y la probabilidad de que haya más de 10 activos es 0.0004, cerca de 0,04 por ciento." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r02c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r02c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r02c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r02c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r02c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r02c-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN ENLACE DE 1 MBPS, USUARIOS DE 100 KBPS ACTIVOS EL 10 % DEL TIEMPO</text>
+<text x="150" y="54" class="t t-b" text-anchor="middle">Circuitos: reservar</text>
+<rect x="30" y="70" width="46" height="32" rx="6" class="c-fis"/>
+<text x="53" y="90" class="t t-s" text-anchor="middle">U1</text>
+<rect x="82" y="70" width="46" height="32" rx="6" class="c-fis"/>
+<text x="105" y="90" class="t t-s" text-anchor="middle">U2</text>
+<rect x="134" y="70" width="46" height="32" rx="6" class="c-fis"/>
+<text x="157" y="90" class="t t-s" text-anchor="middle">U3</text>
+<rect x="186" y="70" width="46" height="32" rx="6" class="c-fis"/>
+<text x="209" y="90" class="t t-s" text-anchor="middle">U4</text>
+<rect x="238" y="70" width="46" height="32" rx="6" class="c-fis"/>
+<text x="261" y="90" class="t t-s" text-anchor="middle">U5</text>
+<rect x="30" y="110" width="46" height="32" rx="6" class="c-fis"/>
+<text x="53" y="130" class="t t-s" text-anchor="middle">U6</text>
+<rect x="82" y="110" width="46" height="32" rx="6" class="c-fis"/>
+<text x="105" y="130" class="t t-s" text-anchor="middle">U7</text>
+<rect x="134" y="110" width="46" height="32" rx="6" class="c-fis"/>
+<text x="157" y="130" class="t t-s" text-anchor="middle">U8</text>
+<rect x="186" y="110" width="46" height="32" rx="6" class="c-fis"/>
+<text x="209" y="130" class="t t-s" text-anchor="middle">U9</text>
+<rect x="238" y="110" width="46" height="32" rx="6" class="c-fis"/>
+<text x="261" y="130" class="t t-s" text-anchor="middle">U10</text>
+<rect x="30" y="156" width="230" height="32" rx="6" class="caja ln-d"/>
+<text x="145" y="176" class="t t-s" text-anchor="middle">usuario 11: llamada rechazada</text>
+<text x="30" y="214" class="t t-s" text-anchor="start">Cada usuario tiene su canal de 100 kbps</text>
+<text x="30" y="232" class="t t-s" text-anchor="start">aunque esté callado el 90 % del tiempo.</text>
+<text x="30" y="262" class="t t-s t-b k-apl" text-anchor="start">Caben 10 usuarios.</text>
+<line x1="310" y1="40" x2="310" y2="420" class="vida"/>
+<text x="600" y="54" class="t t-b" text-anchor="middle">Paquetes: compartir (35 usuarios)</text>
+<line x1="350" y1="380" x2="870" y2="380" class="ln"/>
+<rect x="360" y="354.939" width="22" height="25.0611" class="c-red"/>
+<text x="371" y="394" class="t t-xs" text-anchor="middle">0</text>
+<rect x="390" y="282.54" width="22" height="97.4599" class="c-red"/>
+<text x="401" y="394" class="t t-xs" text-anchor="middle">1</text>
+<rect x="420" y="195.909" width="22" height="184.091" class="c-red"/>
+<text x="431" y="394" class="t t-xs" text-anchor="middle">2</text>
+<rect x="450" y="155" width="22" height="225" class="c-red"/>
+<text x="461" y="394" class="t t-xs" text-anchor="middle">3</text>
+<rect x="480" y="180" width="22" height="200" class="c-red"/>
+<text x="491" y="394" class="t t-xs" text-anchor="middle">4</text>
+<rect x="510" y="242.222" width="22" height="137.778" class="c-red"/>
+<text x="521" y="394" class="t t-xs" text-anchor="middle">5</text>
+<rect x="540" y="303.457" width="22" height="76.5432" class="c-red"/>
+<text x="551" y="394" class="t t-xs" text-anchor="middle">6</text>
+<rect x="570" y="344.766" width="22" height="35.2342" class="c-red"/>
+<text x="581" y="394" class="t t-xs" text-anchor="middle">7</text>
+<rect x="600" y="366.298" width="22" height="13.7022" class="c-red"/>
+<text x="611" y="394" class="t t-xs" text-anchor="middle">8</text>
+<rect x="630" y="375.433" width="22" height="4.56739" class="c-red"/>
+<text x="641" y="394" class="t t-xs" text-anchor="middle">9</text>
+<rect x="660" y="378.681" width="22" height="1.31947" class="c-red"/>
+<text x="671" y="394" class="t t-xs" text-anchor="middle">10</text>
+<rect x="690" y="379.667" width="22" height="0.333199" class="c-apl"/>
+<text x="701" y="394" class="t t-xs" text-anchor="middle">11</text>
+<rect x="720" y="379.926" width="22" height="0.0740443" class="c-apl"/>
+<text x="731" y="394" class="t t-xs" text-anchor="middle">12</text>
+<rect x="750" y="379.985" width="22" height="0.0145557" class="c-apl"/>
+<text x="761" y="394" class="t t-xs" text-anchor="middle">13</text>
+<rect x="780" y="379.997" width="22" height="0.00254147" class="c-apl"/>
+<text x="791" y="394" class="t t-xs" text-anchor="middle">14</text>
+<rect x="810" y="380" width="22" height="0.00039534" class="c-apl"/>
+<text x="821" y="394" class="t t-xs" text-anchor="middle">15</text>
+<rect x="840" y="380" width="22" height="5.49084e-05" class="c-apl"/>
+<text x="851" y="394" class="t t-xs" text-anchor="middle">16</text>
+<line x1="676" y1="130" x2="676" y2="380" class="ln ln-d"/>
+<text x="681" y="142" class="t t-xs t-m" text-anchor="start">10 canales</text>
+<text x="610" y="412" class="t t-s t-m" text-anchor="middle">usuarios activos a la vez (de 35)</text>
+<text x="810" y="270" class="t t-s t-b k-apl" text-anchor="end">más de 10 activos:</text>
+<text x="810" y="286" class="t t-s t-b k-apl" text-anchor="end">0,04 % del tiempo</text>
+<text x="30" y="330" class="t t-s" text-anchor="start">El promedio es 3,5 usuarios activos.</text>
+<text x="30" y="348" class="t t-s" text-anchor="start">Casi nunca pasan de 10, y entonces</text>
+<text x="30" y="366" class="t t-s" text-anchor="start">los paquetes esperan un poco en una cola.</text>
+</svg></div><figcaption><b>Reservar frente a compartir.</b> A la izquierda, diez canales de 100 kbps reservados: el usuario 11 es rechazado. A la derecha, 35 usuarios comparten el mismo enlace; las barras muestran la probabilidad de que haya cada número de usuarios activos a la vez. Las barras rosadas (más de 10) suman 0,04 %.</figcaption></figure><div class="prose"><p>Es decir, la red de paquetes atiende a <b>3,5 veces más usuarios</b> con el mismo cable, con la condición de aceptar que a veces tendrán que esperar. Esa condición, que parecía un detalle, es la mitad de este capítulo. Internet eligió los paquetes porque sus tráficos son a ráfagas (cargar una página, enviar un mensaje, silencio, otro mensaje), justo el caso donde compartir gana.</p></div></section>
+<section><h2>Las cuatro demoras: procesamiento, cola, transmisión y propagación</h2><div class="prose"><p>Cuando un paquete cruza un router, cada salto le cuesta cuatro demoras (<i>delays</i>) distintas que se suman:</p><ol class="steps"><li><span><b>Procesamiento</b> (<i>processing delay</i>): el tiempo que el router tarda en leer la cabecera, comprobar errores y decidir la salida. En routers modernos son del orden de microsegundos.</span></li><li><span><b>Cola</b> (<i>queueing delay</i>): el tiempo que el paquete espera en el búfer (<i>buffer</i>, la memoria donde esperan los paquetes) de salida a que los paquetes de adelante se terminen de enviar. Es la única que <b>varía de un paquete a otro</b>: depende de cuánto tráfico haya.</span></li><li><span><b>Transmisión</b> (<i>transmission delay</i>): el tiempo que el enlace tarda en <b>poner todos los bits</b> del paquete en el cable. Si el paquete tiene <span class="math">L</span> bits y el enlace transmite <span class="math">R</span> bits por segundo, es <span class="math">L/R</span>.</span></li><li><span><b>Propagación</b> (<i>propagation delay</i>): el tiempo que un bit tarda en recorrer el enlace de punta a punta. Si el enlace mide <span class="math">d</span> y la señal viaja a velocidad <span class="math">s</span>, es <span class="math">d/s</span>. En fibra, <span class="math">s</span> es unos <span class="math">2 \cdot 10^8</span> m/s, dos tercios de la velocidad de la luz en el vacío: <b>5 µs por kilómetro</b>.</span></li></ol><p>La confusión más común es mezclar la tercera con la cuarta. La transmisión depende del paquete y del ancho de banda; la propagación, solo de la distancia.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un grupo de 100 personas quiere cruzar un puente en fila, de una en una. Cuánto tarda en cruzar el último de la fila depende de dos cosas distintas. La <b>transmisión</b> es cuánto tardan las 100 personas en entrar al puente (de la velocidad del torniquete, no de la longitud del puente). La <b>propagación</b> es cuánto tarda cada una en recorrerlo (de la longitud, no del torniquete). Un torniquete más rápido no acorta el puente; un puente más corto no acelera el torniquete.</p></div><div class="prose"><p>Con los números del curso, la transmisión de un paquete de 1.500 bytes tarda 1,2 ms a 10 Mbps, 120 µs a 100 Mbps y 12 µs a 1 Gbps. La propagación de 1.000 km de fibra es 5 ms, independientemente de la velocidad del enlace. Los dos números se igualan cuando 1.500 B a 100 Mbps (120 µs) tardan lo mismo que 24 km de fibra: en una red local, la transmisión domina; entre ciudades, la propagación.</p></div><figure class="fig fig-flujo" id="02-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 430" style="min-width:760px" role="img" aria-label="Las cuatro demoras de un paquete de 1500 bytes que va de A a B pasando por un router, con dos enlaces. Primer enlace: 100 Mbps y 1000 km. Transmisión 120 microsegundos y propagación 5 milisegundos. En el router: procesamiento 20 microsegundos y cola de 2 milisegundos. Segundo enlace: 100 Mbps y 100 km, transmisión 120 microsegundos y propagación 0,5 milisegundos. Total 7,76 milisegundos. Las barras no están a escala." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r02d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r02d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r02d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r02d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r02d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r02d-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UN PAQUETE DE 1.500 B DE A A B: CUATRO DEMORAS EN CADA SALTO (BARRAS FUERA DE ESCALA)</text>
+<rect x="30" y="50" width="100" height="46" rx="6" class="c-apl"/>
+<text x="80" y="69.5" class="t t-b" text-anchor="middle">A</text>
+<text x="80" y="84.5" class="t t-xs t-mono" text-anchor="middle">192.168.1.23</text>
+<rect x="390" y="50" width="120" height="46" rx="6" class="c-red"/>
+<text x="450" y="69.5" class="t t-b" text-anchor="middle">Router</text>
+<text x="450" y="84.5" class="t t-xs t-mono" text-anchor="middle">Router</text>
+<rect x="770" y="50" width="100" height="46" rx="6" class="c-apl"/>
+<text x="820" y="69.5" class="t t-b" text-anchor="middle">B</text>
+<text x="820" y="84.5" class="t t-xs t-mono" text-anchor="middle">203.0.113.10</text>
+<line x1="130" y1="73" x2="390" y2="73" class="ln s-fis" style="stroke-width:3"/>
+<line x1="510" y1="73" x2="770" y2="73" class="ln s-fis" style="stroke-width:3"/>
+<text x="260" y="66" class="t t-s" text-anchor="middle">100 Mbps, 1.000 km</text>
+<text x="640" y="66" class="t t-s" text-anchor="middle">100 Mbps, 100 km</text>
+<rect x="30" y="160" width="100" height="48" class="c-enl"/>
+<text x="80" y="181" class="t t-xs t-b" text-anchor="middle">transmisión</text>
+<text x="80" y="198" class="t t-s t-mono" text-anchor="middle">120 µs</text>
+<rect x="130" y="160" width="200" height="48" class="c-fis"/>
+<text x="230" y="181" class="t t-xs t-b" text-anchor="middle">propagación</text>
+<text x="230" y="198" class="t t-s t-mono" text-anchor="middle">5 ms</text>
+<rect x="330" y="160" width="90" height="48" class="c-red"/>
+<text x="375" y="181" class="t t-xs t-b" text-anchor="middle">procesamiento</text>
+<text x="375" y="198" class="t t-s t-mono" text-anchor="middle">20 µs</text>
+<rect x="420" y="160" width="150" height="48" class="c-tra"/>
+<text x="495" y="181" class="t t-xs t-b" text-anchor="middle">cola</text>
+<text x="495" y="198" class="t t-s t-mono" text-anchor="middle">2 ms</text>
+<rect x="570" y="160" width="100" height="48" class="c-enl"/>
+<text x="620" y="181" class="t t-xs t-b" text-anchor="middle">transmisión</text>
+<text x="620" y="198" class="t t-s t-mono" text-anchor="middle">120 µs</text>
+<rect x="670" y="160" width="110" height="48" class="c-fis"/>
+<text x="725" y="181" class="t t-xs t-b" text-anchor="middle">propagación</text>
+<text x="725" y="198" class="t t-s t-mono" text-anchor="middle">0,5 ms</text>
+<text x="30" y="230" class="t t-xs t-m" text-anchor="start">primer enlace</text>
+<text x="330" y="230" class="t t-xs t-m" text-anchor="start">en el router</text>
+<text x="570" y="230" class="t t-xs t-m" text-anchor="start">segundo enlace</text>
+<text x="450" y="290" class="t t-b t-mono" text-anchor="middle">Total = 0,120 + 5 + 0,020 + 2 + 0,120 + 0,5 = 7,76 ms</text>
+<text x="450" y="318" class="t t-s" text-anchor="middle">La propagación depende de la distancia; la transmisión, del tamaño y del ancho de banda;</text>
+<text x="450" y="336" class="t t-s" text-anchor="middle">la cola, de la carga; el procesamiento, del router. Solo la cola cambia de un paquete a otro.</text>
+<text x="450" y="372" class="t t-s t-m" text-anchor="middle">Con 5 µs por km de fibra, 1.000 km son 5 ms; con 12 µs a 1 Gbps, la transmisión casi desaparece.</text>
+</svg></div><figcaption><b>Un paquete de 1.500 B de A a B, con las cuatro demoras en cada salto.</b> Primer enlace: 100 Mbps y 1.000 km (120 µs de transmisión y 5 ms de propagación). En el router: 20 µs de procesamiento y 2 ms de cola. Segundo enlace: 100 Mbps y 100 km (120 µs y 0,5 ms). Total: 7,76 ms. Las distancias son de ejemplo y el router es genérico. Las barras no están a escala: de hacerlo, la transmisión sería invisible.</figcaption></figure><div class="prose"><p>Como el router almacena y reenvía, la transmisión se paga <b>una vez por cada enlace</b>, no una sola vez: con <span class="math">N</span> enlaces de la misma velocidad, el paquete tarda <span class="math">N \cdot L/R</span> solo en transmisión. Por eso los paquetes se mantienen pequeños: un archivo enviado como un solo paquete de 100 MB tendría que recibirse completo en cada router antes de salir.</p></div><div class="lab" id="02-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un enlace entre dos nodos: cambia el ancho de banda, la distancia y el tamaño del paquete, y mira la transmisión y la propagación por separado en un diagrama espacio-tiempo</h3></div><p class="hint">Mueve el ancho de banda, la distancia y el tamaño del paquete. El paralelogramo muestra cuándo sale cada bit (la línea verde es el último y la naranja el primero) y cuándo llega. Prueba el enlace de la casa (100 Mbps, 1.000 km: 120 µs y 5 ms), una red local de 100 m (la propagación casi no se ve) y el satélite (la propagación lo domina todo y subir el ancho de banda no ayuda).</p><style>
+[id="02-lab-1"] .r2a-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:8px}
+[id="02-lab-1"] .r2a-svg text{fill:var(--ink);font:500 11px var(--f-mono)}
+[id="02-lab-1"] .r2a-svg .m{fill:var(--muted)}
+[id="02-lab-1"] .r2a-svg .eje{stroke:var(--line);stroke-width:1}
+[id="02-lab-1"] .r2a-svg .pk{fill:var(--c-enl-s);stroke:var(--c-enl);stroke-width:1.5}
+[id="02-lab-1"] .r2a-svg .pr{stroke:var(--c-fis);stroke-width:2.5}
+[id="02-lab-1"] .r2a-svg .tr{stroke:var(--c-enl);stroke-width:2.5}
+[id="02-lab-1"] #r2a-med{width:100%;min-width:17em}
+[id="02-lab-1"] .r2a-svg .pun{stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4}
+</style>
+<div class="btns" role="group" aria-label="Enlaces de ejemplo">
+  <button type="button" data-p="casa">De la casa al servidor (100 Mbps, 1.000 km)</button>
+  <button type="button" data-p="lan">Red local (1 Gbps, 100 m)</button>
+  <button type="button" data-p="oceano">Transoceánico (1 Gbps, 10.000 km)</button>
+  <button type="button" data-p="sat">Satélite (10 Mbps, 1.250 B)</button>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="r2a-bw">Ancho de banda</label><output id="r2a-bw-o"></output><input type="range" id="r2a-bw" min="0" max="40" step="1" value="20"></div>
+  <div class="ctl"><label for="r2a-d">Distancia</label><output id="r2a-d-o"></output><input type="range" id="r2a-d" min="0" max="60" step="0.01" value="40"></div>
+  <div class="ctl"><label for="r2a-l">Tamaño del paquete</label><output id="r2a-l-o"></output><input type="range" id="r2a-l" min="40" max="9000" step="10" value="1500"></div>
+  <div class="ctl"><label for="r2a-med">Medio</label><select id="r2a-med"><option value="5">Fibra o cobre (5 µs/km)</option><option value="3.336">Radio o espacio (3,34 µs/km)</option></select></div>
+</div>
+<svg class="r2a-svg" id="r2a-svg" viewBox="0 0 760 330" role="img" aria-label="Diagrama espacio-tiempo de un paquete: la distancia es el eje horizontal y el tiempo corre hacia abajo"></svg>
+<div class="readout texto" id="r2a-out" aria-live="polite"></div>
+<p class="hint">Transmisión = bits del paquete ÷ ancho de banda: el tiempo que el emisor tarda en poner todos los bits en el cable. Propagación = distancia × 5 µs por km en fibra: el tiempo que un bit tarda en recorrer el enlace. El eje del tiempo se ajusta solo al total de cada caso. Con los datos de la casa (100 Mbps, 1.000 km, 1.500 B): 120 µs de transmisión y 5 ms de propagación.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mide la propagación con <code>ping</code></h3></div><p>Vas a medir el tiempo de ida y vuelta (RTT, <i>round-trip time</i>) hacia tres destinos de distancia distinta. <code>ping</code> envía mensajes ICMP (<i>Internet Control Message Protocol</i>) de eco y mide cuánto tarda la respuesta; es inofensivo, pero algunos servidores no responden. En los comandos, cambia <code>sitio-de-tu-ciudad.example</code> por el sitio de tu propia ciudad (la web de una universidad o un periódico local). Los tres destinos son ese, <code>scanme.nmap.org</code> (un servidor en los Estados Unidos que el proyecto Nmap deja para pruebas) y un sitio de otro continente, por ejemplo <code>www.ufrgs.br</code> (Brasil).</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>ping -n 10 sitio-de-tu-ciudad.example</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ping -n 10 scanme.nmap.org</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ping -n 10 www.ufrgs.br</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>ping -c 10 sitio-de-tu-ciudad.example</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ping -c 10 scanme.nmap.org</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ping -c 10 www.ufrgs.br</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre <code>ping</code> hacia los tres destinos y anota el mínimo de cada uno.</span></li><li><span>Calcula a cuántos kilómetros de fibra en línea recta equivale cada mínimo: divide la mitad del RTT por 5 µs/km.</span></li><li><span>Compara con la distancia real en un mapa. El camino siempre es más largo que la línea recta.</span></li></ol><p><b>Qué observar:</b> la diferencia de tiempos entre un destino cercano y otro de otro continente es casi toda propagación: unos 5 ms por cada 1.000 km de fibra, el doble en la ida y vuelta (10 ms de RTT por cada 1.000 km). Si un sitio lejano responde casi tan rápido como uno cercano, no está lejos: usa una CDN (<i>content delivery network</i>, red de distribución de contenido) que lo acerca a ti. En una máquina de prueba, <code>scanme.nmap.org</code> respondió en unos 125 ms y el de Brasil en unos 244 ms, mientras que varias universidades de otros continentes respondieron todas en unos 80 ms, señal de CDN.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mide el RTT del chat en tu propio equipo</h3></div><p>Vas a medir cuánto tarda un mensaje del chat versión 1 en ir al servidor y volver, sin red de por medio. Necesitas el servidor del capítulo 1 corriendo (<code>chat_v1_servidor.py</code>) y este script, <code>rtt_chat.py</code>, en la misma carpeta:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Mide el tiempo de ida y vuelta de un mensaje del chat v1 (el servidor debe estar corriendo)."""</span>
+<span class="ln">import socket</span>
+<span class="ln">import statistics</span>
+<span class="ln">import time</span>
+<span class="ln"></span>
+<span class="ln">conexion = socket.create_connection(("127.0.0.1", 5050))</span>
+<span class="ln">entrada = conexion.makefile("rb")</span>
+<span class="ln">tiempos = []</span>
+<span class="ln">for i in range(200):</span>
+<span class="ln">    t0 = time.perf_counter()</span>
+<span class="ln">    conexion.sendall(f"mensaje {i}\n".encode())</span>
+<span class="ln">    entrada.readline()                       # el servidor reenvía la línea al remitente también</span>
+<span class="ln">    tiempos.append((time.perf_counter() - t0) * 1000)</span>
+<span class="ln">conexion.close()</span>
+<span class="ln">tiempos.sort()</span>
+<span class="ln">print(f"mínimo {tiempos[0]:.3f} ms · mediana {statistics.median(tiempos):.3f} ms · "</span>
+<span class="ln">      f"máximo {tiempos[-1]:.3f} ms")</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>python rtt_chat.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 rtt_chat.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre el servidor en una terminal y el script en otra.</span></li><li><span>Repite varias veces y anota mínimo, mediana y máximo.</span></li><li><span>Compara con el RTT de 20 ms del enlace de la casa hacia el servidor del chat en la nube.</span></li></ol><p><b>Qué observar:</b> en el mismo equipo el RTT es de decenas de microsegundos: no hay propagación (0 km), ni transmisión por el cable, y solo cuesta el trabajo del sistema operativo. El máximo suele ser mucho mayor que la mediana: una sola vez el planificador o la recolección de memoria demoró unos instantes al paquete. Si el servidor viviera a 1.000 km, esos 5 ms de propagación serían cien veces más que todo lo que mediste, y ninguna optimización del programa los reduciría.</p></div></section>
+<section><h2>Rendimiento, cuello de botella y el producto ancho de banda por retardo</h2><div class="prose"><p>El <b>rendimiento</b> (<i>throughput</i>) es cuántos bits por segundo llegan realmente entre dos extremos. No es lo mismo que el ancho de banda de un enlace (la velocidad máxima con la que se ponen bits en el cable). En un camino de varios enlaces, el rendimiento nunca supera al del más lento, el <b>cuello de botella</b> (<i>bottleneck</i>): los demás esperan o descartan. Si la casa tiene 100 Mbps de fibra y el servidor de la nube 10 Gbps, el cuello de botella es el acceso del extremo A, aunque haya 10.000 km de fibra de por medio.</p><p>Hay otro límite menos visible. Un emisor que envía y espera una confirmación no puede mantener el enlace lleno si la confirmación tarda en volver. El volumen que cabe en el enlace en un momento dado es el <b>producto ancho de banda por retardo</b> (<i>bandwidth-delay product</i>, BDP): el ancho de banda multiplicado por el RTT.</p><div class="math-display">\text{BDP} = R \cdot \text{RTT}</div><p>Es el volumen de un tubo: el ancho de banda es la sección, el RTT es el largo. Para llenar el enlace, el emisor debe tener ese volumen <b>enviado y sin confirmar</b>.</p></div><figure class="fig fig-esquema" id="02-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:760px" role="img" aria-label="El producto ancho de banda por retardo es el volumen de un tubo. Un enlace de 100 Mbps con RTT de 20 milisegundos guarda 250 kilobytes en vuelo, unos 167 paquetes de 1500 bytes. Otros enlaces: 1 Gbps con RTT de 100 milisegundos, 12,5 megabytes; el enlace satelital de 10 Mbps con RTT de 600 milisegundos, 750 kilobytes. Un emisor que envía menos que ese volumen antes de esperar una confirmación no llena el enlace." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r02f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r02f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r02f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r02f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r02f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r02f-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL TUBO: ANCHO DE BANDA × RETARDO = BYTES EN VUELO</text>
+<rect x="60" y="60" width="560" height="90" rx="45" class="caja"/>
+<rect x="90" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="107" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="132" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="149" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="174" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="191" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="216" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="233" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="258" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="275" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="300" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="317" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="342" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="359" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="384" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="401" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="426" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="443" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="468" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="485" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="510" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="527" y="109" class="t t-xs" text-anchor="middle"></text>
+<rect x="552" y="90" width="34" height="30" rx="6" class="c-red"/>
+<text x="569" y="109" class="t t-xs" text-anchor="middle"></text>
+<text x="340" y="52" class="t t-s t-b" text-anchor="middle">ida y vuelta (RTT) = 20 ms</text>
+<text x="30" y="100" class="t t-b" text-anchor="start">A</text>
+<text x="640" y="100" class="t t-b" text-anchor="start">B</text>
+<line x1="60" y1="175" x2="620" y2="175" class="ln" marker-end="url(#r02f-m)" style="stroke-width:1.4"/>
+<text x="340" y="195" class="t t-s" text-anchor="middle">altura del tubo: 100 Mbps (bits que salen por segundo)</text>
+<text x="340" y="228" class="t t-s t-b" text-anchor="middle">volumen = 100 Mbps × 20 ms = 2.000.000 bits = 250 kB ≈ 167 paquetes de 1.500 B</text>
+<text x="340" y="246" class="t t-xs t-m" text-anchor="middle">(el emisor necesita ese volumen sin confirmar para no dejar el enlace ocioso)</text>
+<rect x="680" y="60" width="190" height="100" rx="6" class="caja"/>
+<text x="775" y="91.5" class="t t-s" text-anchor="middle">Si el emisor manda</text>
+<text x="775" y="106.5" class="t t-s" text-anchor="middle">menos de 250 kB</text>
+<text x="775" y="121.5" class="t t-s" text-anchor="middle">antes de esperar el acuse,</text>
+<text x="775" y="136.5" class="t t-s t-b" text-anchor="middle">el enlace queda vacío</text>
+<text x="30" y="286" class="t t-s" text-anchor="start">Casa → servidor del chat</text>
+<text x="300" y="286" class="t t-s t-mono" text-anchor="start">100 Mbps × 20 ms</text>
+<text x="560" y="286" class="t t-s t-b t-mono" text-anchor="start">250 kB</text>
+<text x="30" y="318" class="t t-s" text-anchor="start">Fibra larga</text>
+<text x="300" y="318" class="t t-s t-mono" text-anchor="start">1 Gbps × 100 ms</text>
+<text x="560" y="318" class="t t-s t-b t-mono" text-anchor="start">12,5 MB</text>
+<text x="30" y="350" class="t t-s" text-anchor="start">Satélite</text>
+<text x="300" y="350" class="t t-s t-mono" text-anchor="start">10 Mbps × 600 ms</text>
+<text x="560" y="350" class="t t-s t-b t-mono" text-anchor="start">750 kB</text>
+</svg></div><figcaption><b>El tubo.</b> Un enlace de 100 Mbps con un RTT de 20 ms (la casa hasta el servidor del chat) contiene 2 millones de bits: 250 kB, unos 167 paquetes de 1.500 B. A la derecha, tres enlaces y su producto: 250 kB, 12,5 MB (1 Gbps con 100 ms) y 750 kB (el satélite).</figcaption></figure><div class="prose"><p>Los números tienen consecuencias directas. Un emisor con una ventana de 64 kB (el máximo clásico de TCP, antes de que se ampliara) en un enlace de 100 Mbps y 20 ms de RTT envía como mucho 64 kB cada 20 ms: 25,6 Mbps, apenas la cuarta parte del enlace. Para usar los 100 Mbps necesita 250 kB. Y en un enlace de 1 Gbps con 100 ms de RTT hay que tener 12,5 MB en vuelo. De ahí vienen las ventanas grandes de TCP (capítulo 8) y los algoritmos de congestión (capítulo 9): cuánto enviar antes de recibir la primera confirmación es casi la pregunta central del transporte.</p></div></section>
+<section><h2>Colas: la intensidad de tráfico, la ley de Little y por qué el retardo explota cerca del 100 %</h2><div class="prose"><p>De las cuatro demoras, la de cola es la única que depende del tráfico, y la que más sorprende. Para estudiarla se usan las matemáticas de la <b>teoría de colas</b> (<i>queueing theory</i>). El modelo más sencillo es la cola <b>M/M/1</b>: llegadas aleatorias (la primera M, de <i>Markov</i>, significa que los tiempos entre llegadas son exponenciales), un tiempo de servicio también aleatorio exponencial y un solo servidor, el enlace. Se define:</p><ul><li><span class="math">\lambda</span>: la tasa de llegada, en paquetes por segundo.</li><li><span class="math">\mu</span>: la tasa de servicio, los paquetes por segundo que el enlace puede enviar. Un enlace de 12 Mbps con paquetes de 1.500 B tiene <span class="math">\mu = 1.000</span> paquetes/s.</li><li><span class="math">\rho = \lambda/\mu</span>: la <b>intensidad de tráfico</b> (<i>traffic intensity</i>) o carga, la fracción de la capacidad que se usa.</li></ul><p>Si <span class="math">\rho &lt; 1</span>, la cola es estable y el retardo medio de un paquete (esperando más enviándose) es</p><div class="math-display">W = \frac{1}{\mu - \lambda}</div><p>Con <span class="math">\mu = 1.000</span> paquetes/s, ocurre esto:</p><div class="tbl"><table><thead><tr><th>Carga</th><th>Retardo medio</th><th>Paquetes en el sistema</th></tr></thead><tbody><tr><td>10 %</td><td>1,1 ms</td><td>0,1</td></tr><tr><td>50 %</td><td>2 ms</td><td>1</td></tr><tr><td>80 %</td><td>5 ms</td><td>4</td></tr><tr><td>90 %</td><td>10 ms</td><td>9</td></tr><tr><td>95 %</td><td>20 ms</td><td>19</td></tr><tr><td>99 %</td><td>100 ms</td><td>99</td></tr></tbody></table></div><p>Esa tabla es la curva de la figura. Hasta el 50 % de carga el retardo apenas se nota. Entre el 90 % y el 99 %, se multiplica por diez. <b>Cada punto de carga extra cuesta más que el anterior.</b></p></div><figure class="fig fig-comparacion" id="02-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 460" style="min-width:760px" role="img" aria-label="Retardo medio de una cola M/M/1 con tasa de servicio de 1000 paquetes por segundo, según la carga. 10 por ciento: 1,1 milisegundos. 50 por ciento: 2. 80 por ciento: 5. 90 por ciento: 10. 95 por ciento: 20. 99 por ciento: 100 milisegundos. La curva crece sin límite cuando la carga se acerca al 100 por ciento." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r02e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r02e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r02e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r02e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r02e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r02e-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="t-m"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">RETARDO MEDIO EN UNA COLA (μ = 1.000 PAQUETES/S): LA CURVA DEL CODO</text>
+<line x1="90" y1="400" x2="830" y2="400" class="ln"/>
+<line x1="90" y1="400" x2="90" y2="80" class="ln"/>
+<line x1="90" y1="400" x2="830" y2="400" class="ln" style="stroke-width:.5"/>
+<text x="82" y="404" class="t t-xs" text-anchor="end">0</text>
+<line x1="90" y1="336" x2="830" y2="336" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="340" class="t t-xs" text-anchor="end">20</text>
+<line x1="90" y1="272" x2="830" y2="272" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="276" class="t t-xs" text-anchor="end">40</text>
+<line x1="90" y1="208" x2="830" y2="208" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="212" class="t t-xs" text-anchor="end">60</text>
+<line x1="90" y1="144" x2="830" y2="144" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="148" class="t t-xs" text-anchor="end">80</text>
+<line x1="90" y1="80" x2="830" y2="80" class="ln ln-d" style="stroke-width:.5"/>
+<text x="82" y="84" class="t t-xs" text-anchor="end">100</text>
+<text x="82" y="66" class="t t-xs t-m" text-anchor="end">ms</text>
+<text x="90" y="416" class="t t-xs" text-anchor="middle">0 %</text>
+<text x="238" y="416" class="t t-xs" text-anchor="middle">20 %</text>
+<text x="386" y="416" class="t t-xs" text-anchor="middle">40 %</text>
+<text x="534" y="416" class="t t-xs" text-anchor="middle">60 %</text>
+<text x="682" y="416" class="t t-xs" text-anchor="middle">80 %</text>
+<text x="830" y="416" class="t t-xs" text-anchor="middle">100 %</text>
+<text x="460" y="436" class="t t-s t-m" text-anchor="middle">carga λ/μ (qué fracción de la capacidad se usa)</text>
+<polyline class="ln s-apl" style="stroke-width:2.5" points="90,396.8 93.7,396.784 97.4,396.768 101.1,396.751 104.8,396.735 108.5,396.718 112.2,396.701 115.9,396.684 119.6,396.667 123.3,396.649 127,396.632 130.7,396.614 134.4,396.596 138.1,396.578 141.8,396.559 145.5,396.541 149.2,396.522 152.9,396.503 156.6,396.484 160.3,396.464 164,396.444 167.7,396.425 171.4,396.404 175.1,396.384 178.8,396.364 182.5,396.343 186.2,396.322 189.9,396.301 193.6,396.279 197.3,396.257 201,396.235 204.7,396.213 208.4,396.19 212.1,396.168 215.8,396.145 219.5,396.121 223.2,396.098 226.9,396.074 230.6,396.049 234.3,396.025 238,396 241.7,395.975 245.4,395.949 249.1,395.924 252.8,395.897 256.5,395.871 260.2,395.844 263.9,395.817 267.6,395.789 271.3,395.762 275,395.733 278.7,395.705 282.4,395.676 286.1,395.646 289.8,395.616 293.5,395.586 297.2,395.556 300.9,395.524 304.6,395.493 308.3,395.461 312,395.429 315.7,395.396 319.4,395.362 323.1,395.328 326.8,395.294 330.5,395.259 334.2,395.224 337.9,395.188 341.6,395.152 345.3,395.115 349,395.077 352.7,395.039 356.4,395 360.1,394.961 363.8,394.921 367.5,394.88 371.2,394.839 374.9,394.797 378.6,394.754 382.3,394.711 386,394.667 389.7,394.622 393.4,394.576 397.1,394.53 400.8,394.483 404.5,394.435 408.2,394.386 411.9,394.336 415.6,394.286 419.3,394.234 423,394.182 426.7,394.128 430.4,394.074 434.1,394.019 437.8,393.962 441.5,393.905 445.2,393.846 448.9,393.786 452.6,393.725 456.3,393.663 460,393.6 463.7,393.535 467.4,393.469 471.1,393.402 474.8,393.333 478.5,393.263 482.2,393.191 485.9,393.118 489.6,393.043 493.3,392.967 497,392.889 500.7,392.809 504.4,392.727 508.1,392.644 511.8,392.558 515.5,392.471 519.2,392.381 522.9,392.289 526.6,392.195 530.3,392.099 534,392 537.7,391.899 541.4,391.795 545.1,391.688 548.8,391.579 552.5,391.467 556.2,391.351 559.9,391.233 563.6,391.111 567.3,390.986 571,390.857 574.7,390.725 578.4,390.588 582.1,390.448 585.8,390.303 589.5,390.154 593.2,390 596.9,389.841 600.6,389.677 604.3,389.508 608,389.333 611.7,389.153 615.4,388.966 619.1,388.772 622.8,388.571 626.5,388.364 630.2,388.148 633.9,387.925 637.6,387.692 641.3,387.451 645,387.2 648.7,386.939 652.4,386.667 656.1,386.383 659.8,386.087 663.5,385.778 667.2,385.455 670.9,385.116 674.6,384.762 678.3,384.39 682,384 685.7,383.59 689.4,383.158 693.1,382.703 696.8,382.222 700.5,381.714 704.2,381.176 707.9,380.606 711.6,380 715.3,379.355 719,378.667 722.7,377.931 726.4,377.143 730.1,376.296 733.8,375.385 737.5,374.4 741.2,373.333 744.9,372.174 748.6,370.909 752.3,369.524 756,368 759.7,366.316 763.4,364.444 767.1,362.353 770.8,360 774.5,357.333 778.2,354.286 781.9,350.769 785.6,346.667 789.3,341.818 793,336 796.7,328.889 800.4,320 804.1,308.571 807.8,293.333 811.5,272 815.2,240 818.9,186.667 822.6,80"/>
+<circle cx="164" cy="396.48" r="5" class="c-apl"/>
+<circle cx="460" cy="393.6" r="5" class="c-apl"/>
+<circle cx="682" cy="384" r="5" class="c-apl"/>
+<circle cx="756" cy="368" r="5" class="c-apl"/>
+<circle cx="793" cy="336" r="5" class="c-apl"/>
+<circle cx="822.6" cy="80" r="5" class="c-apl"/>
+<text x="164" y="380.48" class="t t-s t-b" text-anchor="middle">1,1 ms</text>
+<text x="460" y="377.6" class="t t-s t-b" text-anchor="middle">2 ms</text>
+<text x="672" y="368" class="t t-s t-b" text-anchor="middle">5 ms</text>
+<text x="742" y="354" class="t t-s t-b" text-anchor="end">10 ms</text>
+<text x="777" y="324" class="t t-s t-b" text-anchor="end">20 ms</text>
+<text x="808.6" y="84" class="t t-s t-b" text-anchor="end">100 ms</text>
+<text x="808.6" y="100" class="t t-xs t-m" text-anchor="end">con 99 paquetes en el sistema</text>
+<text x="110" y="110" class="t t-b t-mono" text-anchor="start">W = 1 / (μ − λ)</text>
+<text x="110" y="130" class="t t-s t-mono" text-anchor="start">L = λ W  (ley de Little)</text>
+</svg></div><figcaption><b>El codo de la cola.</b> El retardo medio de una cola M/M/1 con <span class="math">\mu = 1.000</span> paquetes por segundo, según la carga. Los seis puntos son los de la tabla. La curva sigue 1/(μ − λ): crece sin límite cuando λ se acerca a μ.</figcaption></figure><div class="prose"><p>La intuición es esta. Cuando la carga es baja, casi siempre que llega un paquete el enlace está libre. Cuando la carga es alta, casi siempre hay alguien adelante, y además esos que están adelante llegaron en ráfagas, así que una pequeña racha de llegadas deja una cola que el enlace tarda en vaciar, porque trabaja casi a su límite. Una cola solo se vacía a la velocidad de la diferencia <span class="math">\mu - \lambda</span>, que es pequeña.</p><p>La relación entre el número de paquetes en el sistema y el retardo se llama la <b>ley de Little</b> (<i>Little's law</i>, John Little, 1961):</p><div class="math-display">L = \lambda W</div><p>El número medio de paquetes en el sistema es la tasa de llegadas por el tiempo medio que cada uno pasa dentro. Vale para casi cualquier sistema estable, no solo para M/M/1: lo mismo se aplica a las personas en una tienda o a las peticiones de un servidor. Con una carga de 90 %, <span class="math">\lambda = 900</span> y <span class="math">W = 10</span> ms: <span class="math">L = 9</span> paquetes. La tabla de arriba la cumple en cada fila.</p><p>Dos advertencias. Primero, M/M/1 es un modelo: el tráfico real llega en ráfagas más fuertes que las exponenciales, y las colas reales empeoran antes del 90 %. Segundo, el retardo explota aunque la cola no esté llena: los operadores dimensionan los enlaces para que la carga habitual quede muy lejos del 100 %, y la calidad de servicio (en <a href="https://aaramirez.github.io/telco/26-calidad-de-servicio.html" target="_blank" rel="noopener">Calidad de servicio</a> de Cómo funciona un telco) decide cuáles paquetes esperan menos cuando aun así se llena.</p></div><div class="lab" id="02-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una cola con llegadas al azar: sube la carga de 10 % a 99 % y mira la curva del retardo medio</h3></div><p class="hint">Mueve la carga entre 1 % y 99 %. El punto rosa es el retardo teórico 1/(μ − λ) y el punto verde, el promedio que mide una simulación con llegadas al azar de 200.000 paquetes. Abajo, el retardo de los primeros 100 paquetes: en cargas altas se ven ráfagas de paquetes que esperan mucho seguidos. Con 99 % cambia la semilla varias veces: la simulación se aleja de la teoría porque la cola tarda mucho en promediar.</p><style>
+[id="02-lab-2"] .r2b-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:8px}
+[id="02-lab-2"] .r2b-svg text{fill:var(--ink);font:500 11px var(--f-mono)}
+[id="02-lab-2"] .r2b-svg .m{fill:var(--muted)}
+[id="02-lab-2"] .r2b-svg .eje{stroke:var(--line);stroke-width:1}
+[id="02-lab-2"] .r2b-svg .teo{fill:none;stroke:var(--c-apl);stroke-width:2.5}
+[id="02-lab-2"] .r2b-svg .sim{fill:var(--c-enl);stroke:var(--card);stroke-width:1.5}
+[id="02-lab-2"] .r2b-svg .tpt{fill:var(--c-apl);stroke:var(--card);stroke-width:1.5}
+[id="02-lab-2"] .r2b-svg .bar{fill:var(--c-red);opacity:.85}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="r2b-c">Carga (λ/μ)</label><output id="r2b-c-o"></output><input type="range" id="r2b-c" min="1" max="99" step="1" value="90"></div>
+</div>
+<div class="btns" role="group" aria-label="Cargas de referencia">
+  <button type="button" data-c="10">10 %</button><button type="button" data-c="50">50 %</button><button type="button" data-c="80">80 %</button>
+  <button type="button" data-c="90">90 %</button><button type="button" data-c="95">95 %</button><button type="button" data-c="99">99 %</button>
+  <button type="button" class="primary" id="r2b-sem">Otra semilla</button>
+</div>
+<svg class="r2b-svg" id="r2b-svg" viewBox="0 0 760 420" role="img" aria-label="Arriba, la curva teórica del retardo medio contra la carga, con el punto simulado; abajo, el retardo de cada uno de los primeros 100 paquetes"></svg>
+<div class="readout texto" id="r2b-out" aria-live="polite"></div>
+<p class="hint">Una cola M/M/1: los paquetes llegan al azar con tasa λ y el enlace los atiende a μ = 1.000 paquetes por segundo (1 ms por paquete en promedio). El retardo medio teórico, esperando más servicio, es 1/(μ − λ): 1,1 ms al 10 %, 2 ms al 50 %, 5 ms al 80 %, 10 ms al 90 %, 20 ms al 95 % y 100 ms al 99 %. El punto verde es el promedio medido en una simulación de 200.000 paquetes con la semilla elegida; cerca del 100 % varía mucho de una semilla a otra. Abajo, el retardo de los primeros 100 paquetes muestra las ráfagas.</p></div></section>
+<section><h2>Pérdida: búferes llenos y bits dañados</h2><div class="prose"><p>Un paquete puede no llegar por dos causas muy distintas.</p><p><b>El búfer se llenó.</b> Los routers tienen memoria limitada para sus colas. Si llegan paquetes más rápido de lo que salen y el búfer ya está lleno, el router descarta el que llega (la política más simple, <i>drop-tail</i>). Es la causa de casi toda la pérdida en Internet, y es una consecuencia directa de la sección anterior: cerca del 100 % de carga, la cola crece y finalmente desborda. Aquí la pérdida es una <b>señal</b>: nada está roto, solo hay más tráfico del que cabe. TCP la usa justamente así para saber que debe reducir su ritmo (capítulo 9).</p><p><b>Los bits se dañaron.</b> El ruido en el medio puede cambiar bits de una trama. Los enlaces de fibra son muy limpios (tasas de error de bits del orden de <span class="math">10^{-12}</span>), mientras que los de radio, como el Wi-Fi, son mucho peores y por eso retransmiten tramas en el propio enlace. Con una tasa de error de bit <span class="math">10^{-9}</span>, un paquete de 1.500 B (12.000 bits) se daña con probabilidad aproximada de <span class="math">1{,}2 \cdot 10^{-5}</span>. El receptor lo detecta con una suma de verificación o un CRC, y simplemente <b>descarta la trama</b>: para la capa de arriba, un paquete dañado y un paquete perdido son lo mismo. Los códigos que detectan errores están en el capítulo 3 y su matemática en <a href="https://aaramirez.github.io/teoria-de-la-informacion/temario.html" target="_blank" rel="noopener">Teoría de la información</a>.</p><p>La tasa de pérdida <span class="math">p</span> importa mucho a quien envía con TCP. Con la fórmula de Mathis (capítulo 9), con paquetes de 1.460 B y <span class="math">p = 10^{-4}</span>, un TCP Reno (una variante clásica de TCP, que se estudia en el capítulo 9) rinde unos 71,5 Mbps si el RTT es 20 ms y solo 14,3 Mbps si es 100 ms. Una pérdida de 1 de cada 10.000 paquetes parece un detalle, y recorta el rendimiento a una fracción del ancho de banda.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar (FTTH, <i>fiber to the home</i>) de la región recibió quejas de clientes de que «Internet va lento por las noches» aunque los enlaces del operador mostraban uso de apenas el 60 % de su capacidad en los gráficos de cinco minutos. Al mirar con una resolución mucho más fina, se vio que el tráfico llegaba en ráfagas de unos milisegundos que llenaban el búfer del enlace por instantes y descartaban paquetes: el promedio escondía los picos. La solución no fue contratar más capacidad de golpe, sino medir con otra resolución, ajustar los búferes y, después, ampliar el enlace que sí lo necesitaba. La lección del capítulo: un promedio de carga bajo no garantiza una cola vacía.</p></div><div class="ml"><b>En la práctica</b><p><b>Mide el retardo, no solo el uso.</b> Un gráfico de utilización promedio no dice si los usuarios sufren: lo que ven es el retardo de cola y la pérdida. Si puedes elegir, vigila los percentiles altos del RTT (el 95 o el 99) y no solo el promedio, porque una cola llena afecta a unos paquetes mucho más que a otros. Y recuerda la forma de la curva: el último 10 % de capacidad no se puede usar sin pagar un retardo enorme.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>El retardo de un paquete es la suma de cuatro demoras (procesamiento, cola, transmisión y propagación), y la de cola crece sin límite cuando la carga se acerca a la capacidad. Las capas son contratos que permiten cambiar una pieza sin romper las demás; el principio de extremo a extremo manda dejar en los extremos lo que solo ellos pueden garantizar, y por eso IP promete tan poco. Compartir paquetes en vez de reservar circuitos atiende a más usuarios a cambio de colas, y el producto ancho de banda por retardo dice cuánto hay que tener enviado sin confirmar para llenar un enlace.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>Un paquete de 1.500 B cruza un enlace de 100 Mbps y 1.000 km. ¿Cuánto vale cada demora de transmisión y propagación?</summary><p>La transmisión es 1.500 × 8 / 100·10⁶ = 120 µs y la propagación es 1.000 × 5 µs = 5 ms. La propagación es unas 42 veces mayor: subir el ancho de banda a 1 Gbps solo bajaría la transmisión a 12 µs.</p></details><details><summary>¿Cuántos bytes hay que tener en vuelo para llenar un enlace de 100 Mbps con RTT de 20 ms?</summary><p>100 Mbps × 20 ms = 2.000.000 bits = 250 kB, unos 167 paquetes de 1.500 B.</p></details><details><summary>¿Cuál es el retardo medio de una cola M/M/1 con μ = 1.000 paquetes/s al 90 % de carga, y cuántos paquetes hay en el sistema?</summary><p>W = 1/(1.000 − 900) = 10 ms, y por la ley de Little L = 900 × 0,01 = 9 paquetes.</p></details><details><summary>¿Por qué pasar de 90 % a 99 % de carga multiplica por diez el retardo medio, si la carga solo sube nueve puntos?</summary><p>Porque W = 1/(μ − λ) depende de la capacidad que sobra, no de la que se usa: con μ = 1.000, sobran 100 paquetes/s al 90 % y solo 10 al 99 %. El retardo pasa de 10 ms a 100 ms.</p></details><details><summary>¿Por qué IP no confirma la entrega si eso sería útil para casi todas las aplicaciones?</summary><p>Por el principio de extremo a extremo: la confirmación que de verdad importa es la del extremo, que la aplicación o el transporte ya tienen que hacer. Si IP la hiciera, la red sería más cara y compleja sin evitar el trabajo de los extremos.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué diferencia hay entre el rendimiento (<i>throughput</i>) de una conexión y su <i>goodput</i>?<small>Pista: busca «throughput vs goodput».</small></li><li>¿Qué es la teoría de colas de Erlang y por qué se inventó para el teléfono?<small>Pista: busca «Erlang B formula telephone blocking probability».</small></li><li>¿Qué es el <i>jitter</i> y por qué importa más que el promedio en una llamada de voz?<small>Pista: busca «jitter packet delay variation».</small></li><li>¿Qué es un percentil (el p95 o el p99) y por qué describe el RTT mejor que el promedio?<small>Pista: busca «percentile latency p99 vs average».</small></li><li>¿Por qué la señal viaja en fibra a dos tercios de la velocidad de la luz en el vacío?<small>Pista: busca «refractive index optical fiber speed of light».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://web.mit.edu/Saltzer/www/publications/endtoend/endtoend.pdf" target="_blank" rel="noopener">End-to-End Arguments in System Design <small>el artículo original de Saltzer, Reed y Clark (1984), en inglés</small></a><a class="vid" href="https://book.systemsapproach.org/" target="_blank" rel="noopener">Computer Networks: A Systems Approach <small>el libro de Peterson y Davie, abierto, con la teoría de capas y el rendimiento, en inglés</small></a><a class="vid" href="https://gaia.cs.umass.edu/kurose_ross/index.php" target="_blank" rel="noopener">Kurose y Ross, material del libro <small>presentaciones y applets del libro de referencia, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Little%27s_law" target="_blank" rel="noopener">Ley de Little <small>la demostración y sus usos, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="02-lab-1"]');
+const $=s=>raiz.querySelector(s);
+function nf(x,d){const s=Number(x).toFixed(d||0).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');}
+const num=r=>{r=Number(r.toPrecision(3));return r>=1000?nf(r,0):String(r).replace('.',',');};
+const bwDe=v=>Number(Math.pow(10,6+v/10).toPrecision(3));   // 1 Mbps a 10 Gbps; 20 es 100 Mbps
+const dDe=v=>Number(Math.pow(10,-1+v/10).toPrecision(3));   // 100 m a 100.000 km; 40 es 1.000 km
+function bwTxt(b){return b>=1e9?num(b/1e9)+' Gbps':b>=1e6?num(b/1e6)+' Mbps':num(b/1e3)+' kbps';}
+function dTxt(d){return d<1?num(d*1000)+' m':d>=1000?nf(Math.round(d),0)+' km':num(d)+' km';}
+function tTxt(s){return s>=1?nf(s,2)+' s':s>=1e-3?nf(s*1e3,s>=1e-2?1:2)+' ms':s>=1e-6?nf(s*1e6,s>=1e-5?0:1)+' µs':nf(s*1e9,0)+' ns';}
+const PRE={casa:[20,40,1500,5],lan:[30,0,1500,5],oceano:[30,50,1500,5],sat:[10,59.54,1250,3.336,300000/3.336]};
+let dFijo=null;   // distancia exacta de un preset (el control logarítmico solo guarda 3 cifras)
+function dibujar(tx,pr){
+  const svg=$('#r2a-svg'),T=tx+pr;
+  const X0=70,X1=690,Y0=50,Y1=290;
+  const Y=t=>Y0+t/T*(Y1-Y0);
+  let h='<text class="m" x="10" y="18">emisor</text><text class="m" x="750" y="18" text-anchor="end">receptor</text>';
+  h+='<line class="eje" x1="'+X0+'" y1="'+Y0+'" x2="'+X0+'" y2="'+(Y1+10)+'"/><line class="eje" x1="'+X1+'" y1="'+Y0+'" x2="'+X1+'" y2="'+(Y1+10)+'"/>';
+  // paralelogramo del paquete en el espacio-tiempo
+  h+='<polygon class="pk" points="'+X0+','+Y(0)+' '+X0+','+Y(tx)+' '+X1+','+Y(tx+pr)+' '+X1+','+Y(pr)+'"/>';
+  h+='<line class="pr" x1="'+X0+'" y1="'+Y(0)+'" x2="'+X1+'" y2="'+Y(pr)+'"/>';
+  h+='<line class="tr" x1="'+X0+'" y1="'+Y(tx)+'" x2="'+X1+'" y2="'+Y(tx+pr)+'"/>';
+  h+='<line class="pun" x1="'+(X0-6)+'" y1="'+Y(tx)+'" x2="'+X1+'" y2="'+Y(tx)+'"/>';
+  h+='<line class="pun" x1="'+X0+'" y1="'+Y(pr)+'" x2="'+(X1+6)+'" y2="'+Y(pr)+'"/>';
+  h+='<text x="'+(X0-8)+'" y="'+(Y(0)+4)+'" text-anchor="end">0</text>';
+  const baja=tx/T<0.05?12:0;   // con transmisión mucho menor que la propagación, las etiquetas se encimarían
+  h+='<text x="'+(X0-8)+'" y="'+(Y(tx)+4+baja)+'" text-anchor="end" fill="currentColor">'+tTxt(tx)+'</text>';
+  h+='<text x="'+(X1+8)+'" y="'+(Y(pr)+4)+'">'+tTxt(pr)+'</text>';
+  h+='<text x="'+(X1+8)+'" y="'+(Y(tx+pr)+4+baja)+'">'+tTxt(tx+pr)+'</text>';
+  h+='<text class="m" x="'+(X0+10)+'" y="'+(baja?Y(tx)+18:Y(tx/2)+4)+'">salen los bits ('+tTxt(tx)+')</text>';
+  h+='<text class="m" x="'+((X0+X1)/2)+'" y="'+(Y1+28)+'" text-anchor="middle">tiempo hacia abajo: el primer bit sale en 0 y llega en '+tTxt(pr)+'; el último llega en '+tTxt(tx+pr)+'</text>';
+  svg.innerHTML=h;
+}
+function calcular(){
+  const bw=bwDe(+$('#r2a-bw').value),d=dFijo!==null?dFijo:dDe(+$('#r2a-d').value),L=+$('#r2a-l').value,us=+$('#r2a-med').value;
+  $('#r2a-bw-o').textContent=bwTxt(bw);$('#r2a-d-o').textContent=dTxt(d);$('#r2a-l-o').textContent=nf(L)+' B';
+  const tx=L*8/bw,pr=d*us*1e-6,tot=tx+pr,bits=bw*pr;
+  dibujar(tx,pr);
+  let dom=pr>tx*10?'La <b>propagación</b> domina: mandar más rápido no ayuda, solo acortar la distancia.':tx>pr*10?'La <b>transmisión</b> domina: un enlace más rápido ayuda mucho.':'Las dos demoras pesan parecido.';
+  let m='Transmisión <b>'+tTxt(tx)+'</b> · propagación <b>'+tTxt(pr)+'</b> · el último bit llega a los <b>'+tTxt(tot)+'</b> y la ida y vuelta (RTT) mínima es '+tTxt(2*pr)+'. '+dom+' Hay '+nf(bits/8,bits/8<10?1:0)+' B en el cable a la vez (ida), '+(bits/8>L?'más que un paquete: se pueden enviar varios sin esperar.':'menos de un paquete.')+' Producto ancho de banda por retardo (ida y vuelta): <b>'+nf(2*bits/8,0)+' B</b>.';
+  $('#r2a-out').innerHTML='<span>'+m+'</span>';
+}
+raiz.querySelectorAll('[data-p]').forEach(b=>b.addEventListener('click',()=>{const p=PRE[b.dataset.p];$('#r2a-bw').value=p[0];$('#r2a-d').value=p[1];$('#r2a-l').value=p[2];$('#r2a-med').value=String(p[3]);dFijo=p[4]||null;calcular();}));
+['#r2a-bw','#r2a-d','#r2a-l','#r2a-med'].forEach(s=>$(s).addEventListener('input',()=>{if(s==='#r2a-d')dFijo=null;calcular();}));
+calcular();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="02-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const MU=1000,N=200000;
+let semilla=1;
+function nf(x,d){const s=Number(x).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');}
+function prng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function simular(c){
+  const lam=c*MU,r=prng(semilla*7919+c*104729);
+  let esp=0,suma=0,primeros=[];
+  for(let i=0;i<N;i++){
+    const s=-Math.log(1-r())/MU,a=-Math.log(1-r())/lam;
+    const T=esp+s;                       // espera en cola + servicio
+    suma+=T;if(i<100)primeros.push(T);
+    esp=Math.max(0,esp+s-a);             // lo que esperará el siguiente (Lindley)
+  }
+  return{media:suma/N,primeros};
+}
+function dibujar(c,sim){
+  const teo=1/(MU*(1-c))*1000;
+  const GX=60,GY=200,GW=660,GH=170;
+  const X=u=>GX+u*GW,Y=ms=>GY-Math.min(ms,100)/100*GH;
+  let h='<text class="m" x="10" y="16">retardo medio (ms) contra la carga</text>';
+  [0,50,100].forEach(ms=>{h+='<line class="eje" x1="'+GX+'" y1="'+Y(ms)+'" x2="'+(GX+GW)+'" y2="'+Y(ms)+'"/><text class="m" x="'+(GX-6)+'" y="'+(Y(ms)+4)+'" text-anchor="end">'+ms+'</text>';});
+  [0,.2,.4,.6,.8,1].forEach(u=>{h+='<text class="m" x="'+X(u)+'" y="'+(GY+14)+'" text-anchor="middle">'+Math.round(u*100)+' %</text>';});
+  let pts='';for(let u=0.005;u<=0.9901;u+=0.005)pts+=X(u)+','+Y(1000/(MU*(1-u)))+' ';
+  h+='<polyline class="teo" points="'+pts+'"/>';
+  h+='<circle class="tpt" cx="'+X(c)+'" cy="'+Y(teo)+'" r="6"/>';
+  h+='<circle class="sim" cx="'+X(c)+'" cy="'+Y(sim.media*1000)+'" r="5"/>';
+  h+='<text class="m" x="'+(GX+GW)+'" y="'+(GY-GH+10)+'" text-anchor="end">curva: teoría · punto verde: simulación</text>';
+  // barras
+  const BY=400,BH=120,mx=Math.max(...sim.primeros)*1000;
+  h+='<text class="m" x="10" y="'+(BY-BH-12)+'">retardo de cada uno de los primeros 100 paquetes (máximo '+nf(mx,1)+' ms)</text>';
+  h+='<line class="eje" x1="'+GX+'" y1="'+BY+'" x2="'+(GX+GW)+'" y2="'+BY+'"/>';
+  sim.primeros.forEach((T,i)=>{const bh=T*1000/Math.max(mx,1)*BH;h+='<rect class="bar" x="'+(GX+i*6.6)+'" y="'+(BY-bh)+'" width="5" height="'+bh+'"/>';});
+  $('#r2b-svg').innerHTML=h;
+}
+function calcular(){
+  const p=+$('#r2b-c').value,c=p/100;
+  $('#r2b-c-o').textContent=p+' %';
+  const sim=simular(c),teo=1000/(MU*(1-c)),lam=c*MU;
+  dibujar(c,sim);
+  const L=lam*(1/(MU-lam));
+  let m='Con carga del <b>'+p+' %</b> (λ = '+nf(lam,0)+' paquetes/s): retardo medio teórico <b>'+nf(teo,1)+' ms</b>; simulado, <b>'+nf(sim.media*1000,1)+' ms</b>. Por la ley de Little, hay en promedio L = λW = <b>'+nf(L,1)+' paquetes</b> en el sistema. ';
+  if(p>=95)m+='Aquí un punto más de carga cuesta decenas de milisegundos: por eso los enlaces se dimensionan para que la carga habitual quede lejos del 100 %.';
+  else if(p<=50)m+='El retardo apenas pasa de un par de milisegundos: casi todo es el tiempo de transmisión del propio paquete.';
+  else m+='Sube la carga un poco más y mira cómo se dispara la curva.';
+  $('#r2b-out').innerHTML='<span>'+m+'</span>';
+  raiz.querySelectorAll('[data-c]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.c===p)));
+}
+$('#r2b-c').addEventListener('input',calcular);
+$('#r2b-sem').addEventListener('click',()=>{semilla++;calcular();});
+raiz.querySelectorAll('[data-c]').forEach(b=>b.addEventListener('click',()=>{$('#r2b-c').value=b.dataset.c;calcular();}));
+calcular();
+})();
+</script>
+</body>
+</html>

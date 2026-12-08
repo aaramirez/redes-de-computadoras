@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TCP · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="tcp">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 08 DE 14</span><h1>TCP: conexión, ventanas y temporizadores</h1><p class="lede">El capítulo anterior construyó a mano un protocolo confiable sobre UDP, con sus defectos: un temporizador fijo, una ventana fija y ninguna noción de conexión. TCP es el mismo problema resuelto con cuarenta años de experiencia. Este capítulo abre el protocolo: cómo numera bytes, cómo abre y cierra una conexión, cómo evita ahogar al receptor, cómo adivina cuánto esperar antes de retransmitir y por qué a veces conviene desactivar uno de sus ahorros. Al final, el chat vuelve a TCP.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>El segmento TCP: números de secuencia en bytes y acuses acumulativos</h2><div class="prose"><p><b>TCP</b> (<i>Transmission Control Protocol</i>, protocolo de control de transmisión) nació en 1974 en el artículo de Vint Cerf y Bob Kahn, y su especificación clásica fue el <a href="https://www.rfc-editor.org/rfc/rfc793" target="_blank" rel="noopener">RFC 793</a> de 1981; hoy la definición vigente es el <a href="https://www.rfc-editor.org/rfc/rfc9293" target="_blank" rel="noopener">RFC 9293</a>, de 2022, que reúne cuatro décadas de correcciones. Es el transporte de la web, del correo, de <b>SSH</b> (<i>Secure Shell</i>, intérprete de comandos seguro) y de casi todo lo que no es tiempo real. Frente a los datagramas de UDP, ofrece cuatro cosas: una <b>conexión</b> (los dos extremos se ponen de acuerdo antes de hablar), un <b>flujo de bytes confiable y en orden</b>, <b>control de flujo</b> para no ahogar al receptor y <b>control de congestión</b> para no ahogar a la red.</p></div><div class="analogia"><b>Imagínalo así</b><p>TCP es una llamada telefónica y UDP es una postal. En la llamada, marcas y esperas a que contesten antes de hablar (la conexión). Lo que dices llega completo y en el orden en que lo dijiste, y si no te oyen, repites (la confiabilidad). Quien escucha te dice «más despacio» si no alcanza a anotar (control de flujo). Y al terminar, los dos se despiden. La postal sale sin avisar, sin saber si llegó.</p></div><div class="prose"><p>Cada segmento lleva una cabecera de 20 bytes como mínimo, más hasta 40 de opciones. Los campos que ya conoces del capítulo anterior (puertos, suma de verificación) están, y llegan los nuevos: el número de secuencia, el número de acuse, las banderas y la ventana.</p></div><figure class="fig fig-esquema" id="08-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 500" style="min-width:760px" role="img" aria-label="Cabecera del segmento TCP de 20 bytes, en filas de 32 bits. Fila 1: puerto de origen y puerto de destino, 16 bits cada uno. Fila 2: número de secuencia de 32 bits, que cuenta bytes. Fila 3: número de acuse de 32 bits, el próximo byte que se espera. Fila 4: desplazamiento de datos de 4 bits, reservado, ocho banderas CWR, ECE, URG, ACK, PSH, RST, SYN y FIN, y la ventana de recepción de 16 bits. Fila 5: suma de verificación y puntero urgente. Después, opciones de hasta 40 bytes: MSS, escala de ventana, SACK permitido y marcas de tiempo. Abajo, los datos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a08a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a08a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a08a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a08a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a08a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL SEGMENTO TCP: 20 BYTES DE CABECERA Y HASTA 40 DE OPCIONES</text>
+<text x="90" y="62" class="t t-xs t-m" text-anchor="middle">0</text>
+<text x="270" y="62" class="t t-xs t-m" text-anchor="middle">8</text>
+<text x="450" y="62" class="t t-xs t-m" text-anchor="middle">16</text>
+<text x="630" y="62" class="t t-xs t-m" text-anchor="middle">24</text>
+<text x="810" y="62" class="t t-xs t-m" text-anchor="middle">31</text>
+<rect x="90" y="70" width="360" height="44" rx="6" class="c-tra"/>
+<text x="270" y="90" class="t t-s t-b" text-anchor="middle">Puerto de origen</text>
+<text x="270" y="105" class="t t-xs t-m" text-anchor="middle">52311</text>
+<rect x="450" y="70" width="360" height="44" rx="6" class="c-tra"/>
+<text x="630" y="90" class="t t-s t-b" text-anchor="middle">Puerto de destino</text>
+<text x="630" y="105" class="t t-xs t-m" text-anchor="middle">5050</text>
+<rect x="90" y="114" width="720" height="44" rx="6" class="c-red"/>
+<text x="450" y="134" class="t t-s t-b" text-anchor="middle">Número de secuencia</text>
+<text x="450" y="149" class="t t-xs t-m" text-anchor="middle">cuenta bytes, no segmentos</text>
+<rect x="90" y="158" width="720" height="44" rx="6" class="c-red"/>
+<text x="450" y="178" class="t t-s t-b" text-anchor="middle">Número de acuse</text>
+<text x="450" y="193" class="t t-xs t-m" text-anchor="middle">el próximo byte que espero (válido si ACK = 1)</text>
+<rect x="90" y="202" width="90" height="44" rx="6" class="caja"/>
+<text x="135" y="220" class="t t-s t-b" text-anchor="middle">Desp.</text>
+<text x="135" y="235" class="t t-xs t-m" text-anchor="middle">4 bits</text>
+<rect x="180" y="202" width="90" height="44" rx="6" class="caja"/>
+<text x="225" y="220" class="t t-s t-b" text-anchor="middle">Res.</text>
+<text x="225" y="235" class="t t-xs t-m" text-anchor="middle">4 bits</text>
+<rect x="270" y="202" width="22.5" height="44" rx="6" class="c-fis"/>
+<text x="281.25" y="228" class="t t-s t-b" text-anchor="middle">C</text>
+<rect x="292.5" y="202" width="22.5" height="44" rx="6" class="c-fis"/>
+<text x="303.75" y="228" class="t t-s t-b" text-anchor="middle">E</text>
+<rect x="315" y="202" width="22.5" height="44" rx="6" class="caja"/>
+<text x="326.25" y="228" class="t t-s t-b" text-anchor="middle">U</text>
+<rect x="337.5" y="202" width="22.5" height="44" rx="6" class="c-enl"/>
+<text x="348.75" y="228" class="t t-s t-b" text-anchor="middle">A</text>
+<rect x="360" y="202" width="22.5" height="44" rx="6" class="caja"/>
+<text x="371.25" y="228" class="t t-s t-b" text-anchor="middle">P</text>
+<rect x="382.5" y="202" width="22.5" height="44" rx="6" class="c-enl"/>
+<text x="393.75" y="228" class="t t-s t-b" text-anchor="middle">R</text>
+<rect x="405" y="202" width="22.5" height="44" rx="6" class="c-enl"/>
+<text x="416.25" y="228" class="t t-s t-b" text-anchor="middle">S</text>
+<rect x="427.5" y="202" width="22.5" height="44" rx="6" class="c-enl"/>
+<text x="438.75" y="228" class="t t-s t-b" text-anchor="middle">F</text>
+<rect x="450" y="202" width="360" height="44" rx="6" class="c-tra"/>
+<text x="630" y="220" class="t t-s t-b" text-anchor="middle">Ventana de recepción</text>
+<text x="630" y="235" class="t t-xs t-m" text-anchor="middle">bytes que caben (× escala)</text>
+<rect x="90" y="246" width="360" height="44" rx="6" class="c-tra"/>
+<text x="270" y="266" class="t t-s t-b" text-anchor="middle">Suma de verificación</text>
+<text x="270" y="281" class="t t-xs t-m" text-anchor="middle">cabecera + datos + pseudo-cabecera</text>
+<rect x="450" y="246" width="360" height="44" rx="6" class="caja"/>
+<text x="630" y="266" class="t t-s t-b" text-anchor="middle">Puntero urgente</text>
+<text x="630" y="281" class="t t-xs t-m" text-anchor="middle">casi no se usa</text>
+<rect x="90" y="290" width="720" height="40" rx="6" class="c-fis"/>
+<text x="450" y="308" class="t t-s t-b" text-anchor="middle">Opciones (0 a 40 bytes)</text>
+<text x="450" y="322" class="t t-xs t-m" text-anchor="middle">MSS 1460 · escala de ventana · SACK permitido · marcas de tiempo</text>
+<rect x="90" y="330" width="720" height="40" rx="6" class="c-apl"/>
+<text x="450" y="355" class="t t-s t-b" text-anchor="middle">Datos de la aplicación (hasta MSS bytes por segmento)</text>
+<text x="80" y="98" class="t t-xs t-b k-tra" text-anchor="end">20 bytes</text>
+<text x="450" y="396" class="t t-xs t-m" text-anchor="middle">Banderas: SYN abre, FIN cierra, RST aborta, ACK confirma, ECE y CWR avisan de congestión (capítulo 9), URG y PSH casi no se usan.</text>
+<text x="450" y="416" class="t t-xs t-m" text-anchor="middle">En el saludo de tres vías, SYN y ACK valen 1 a la vez en el segundo segmento. Con MTU 1.500 y 40 bytes de cabeceras IP y TCP, el MSS es 1.460.</text>
+<text x="450" y="446" class="t t-xs t-m" text-anchor="middle">Los puertos son los del extremo A en su red de casa, antes del NAT (traducción de direcciones) del operador.</text>
+</svg></div><figcaption><b>El segmento TCP.</b> Cada fila mide 32 bits. Los puertos identifican la conexión junto con las direcciones IP (los de la figura son los del extremo A en su red de casa, antes del <b>NAT</b>, <i>Network Address Translation</i>, traducción de direcciones de red, de su operador). El <b>número de secuencia</b> cuenta bytes: es el número del primer byte de datos del segmento. El <b>número de acuse</b> es el próximo byte que el receptor espera. Las banderas: <b>SYN</b> (<i>synchronize</i>, sincronizar) abre la conexión, <b>FIN</b> (<i>finish</i>, terminar) la cierra con cortesía, <b>RST</b> (<i>reset</i>, reiniciar) la aborta, <b>ACK</b> (<i>acknowledgment</i>, acuse de recibo) indica que el campo de acuse vale, y <b>ECE</b> (<i>ECN echo</i>, eco de la notificación explícita de congestión) y <b>CWR</b> (<i>congestion window reduced</i>, ventana de congestión reducida) avisan de congestión (capítulo siguiente). La <b>ventana</b> dice cuántos bytes más cabe recibir. Las opciones acuerdan el <b>MSS</b> (<i>maximum segment size</i>, tamaño máximo de segmento: 1.460 bytes con una <b>MTU</b>, <i>maximum transmission unit</i>, unidad máxima de transmisión, de 1.500 bytes y 40 de cabeceras), la escala de ventana, los acuses selectivos (<b>SACK</b>, <i>selective acknowledgment</i>) y las marcas de tiempo.</figcaption></figure><div class="prose"><p>La diferencia más importante con el capítulo anterior es que <b>TCP numera bytes, no segmentos</b>. El número de secuencia de un segmento es el del primer byte que lleva, y el acuse dice «el próximo byte que espero». Si el extremo A manda 1.460 bytes que empiezan en el 1.001, el servidor responde con acuse 2.461. El tamaño máximo de datos por segmento es el MSS, que cada lado anuncia en el SYN: con una MTU de 1.500 bytes y 40 de cabeceras (20 de IP y 20 de TCP), el MSS es 1.460.</p><p>Los acuses son <b>acumulativos</b>: «ACK 2461» significa «recibí en orden todos los bytes anteriores al 2461». Un acuse puede confirmar varios segmentos, y la pérdida de un acuse intermedio no importa si llega el siguiente. Por eso, en el vocabulario del capítulo anterior, TCP se parece a retroceso N en su emisor (un temporizador para el byte más antiguo sin confirmar, acuses acumulativos) y a repetición selectiva en lo que guarda el receptor y en la opción de acuses selectivos.</p><p>Dos consecuencias de numerar bytes. La primera, que el emisor puede <b>juntar y partir</b> lo que la aplicación le entrega: cien <code>send</code> de 10 bytes pueden salir en un solo segmento de 1.000, y un <code>send</code> de 5.000 bytes sale en cuatro. La segunda, que TCP <b>no conserva los límites de los mensajes</b>: lo que A envía en dos <code>send</code> puede llegarle al servidor en un solo <code>recv</code>, y un solo <code>send</code> puede llegar en dos <code>recv</code>. Esto dio mucho que hacer al chat de la versión 1, que usaba el salto de línea como delimitador, y volverá en la última sección.</p></div></section>
+<section><h2>El saludo de tres vías y el cierre, con la máquina de estados completa</h2><div class="prose"><p>Antes de enviar un solo byte, los dos extremos deben acordar sus números de secuencia iniciales y sus opciones. Eso se hace con el <b>saludo de tres vías</b> (<i>three-way handshake</i>): tres segmentos que cuestan un viaje de ida y vuelta.</p></div><figure class="fig fig-flujo" id="08-diagrama-2"><div class="lienzo"><svg viewBox="0 0 960 740" style="min-width:820px" role="img" aria-label="Vida de una conexión TCP del chat, de la apertura al cierre. El extremo A, 192.168.1.23 puerto 52311 en su casa, antes del NAT, y el servidor del chat, 203.0.113.10 puerto 5050, con RTT de 20 ms. 1: A envía SYN con número inicial 1000 y las opciones MSS 1460, SACK y escala de ventana 7. 2: el servidor, en LISTEN, responde SYN y ACK con su número 5000 y acuse 1001, y pasa a SYN_RCVD. 3: A pasa a ESTABLISHED y envía ACK 5001 con su primer mensaje de 14 bytes, 2 de longitud y 12 de texto, hola, mundo; el servidor pasa a ESTABLISHED a los 30 ms. 4: el servidor responde con 37 bytes, 2 de longitud y 35 de texto, con número de secuencia 5001 y acuse 1015. 5: A llama a close y envía FIN con número 1015 y acuse 5038; pasa a FIN_WAIT_1. 6: el servidor responde ACK 1016 y pasa a CLOSE_WAIT; A pasa a FIN_WAIT_2. 7: cuando su aplicación llama a close, el servidor envía FIN con número 5038 y pasa a LAST_ACK. 8: A responde ACK 5039, pasa a TIME_WAIT y espera dos veces la vida máxima de un segmento; el servidor pasa a CLOSED y libera la conexión primero." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a08b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a08b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a08b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a08b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a08b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA VIDA DE UNA CONEXIÓN: SALUDO, DATOS Y CIERRE, CON LOS NÚMEROS DEL CHAT</text>
+<rect x="110" y="40" width="160" height="46" rx="6" class="d-casa"/><text x="190" y="60" class="t t-s t-b" text-anchor="middle">Extremo A</text><text x="190" y="75" class="t t-xs t-m" text-anchor="middle">192.168.1.23:52311</text>
+<rect x="490" y="40" width="160" height="46" rx="6" class="d-sis"/><text x="570" y="60" class="t t-s t-b" text-anchor="middle">Servidor del chat</text><text x="570" y="75" class="t t-xs t-m" text-anchor="middle">203.0.113.10:5050</text>
+<line x1="190" y1="86" x2="190" y2="640" class="vida"/><line x1="570" y1="86" x2="570" y2="640" class="vida"/>
+<line x1="190" y1="120" x2="570" y2="150" class="ln s-tra" marker-end="url(#a08b-tra)" style="stroke-width:1.8"/>
+<text x="380" y="129" class="t t-s t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">① SYN</text>
+<text x="380" y="152" class="t t-xs t-mono" text-anchor="middle">seq = 1000 · MSS 1460, SACK, escala 7</text>
+<line x1="570" y1="172" x2="190" y2="202" class="ln s-enl" marker-end="url(#a08b-enl)" style="stroke-width:1.8"/>
+<text x="380" y="181" class="t t-s t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">② SYN + ACK</text>
+<text x="380" y="204" class="t t-xs t-mono" text-anchor="middle">seq = 5000 · ack = 1001 · MSS 1460</text>
+<line x1="190" y1="224" x2="570" y2="254" class="ln s-tra" marker-end="url(#a08b-tra)" style="stroke-width:1.8"/>
+<text x="380" y="233" class="t t-s t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">③ ACK + 14 bytes (2 de longitud + 12 de texto)</text>
+<text x="380" y="256" class="t t-xs t-mono" text-anchor="middle">seq = 1001 · ack = 5001 · «hola, mundo!»</text>
+<line x1="570" y1="296" x2="190" y2="326" class="ln s-enl" marker-end="url(#a08b-enl)" style="stroke-width:1.8"/>
+<text x="380" y="305" class="t t-s t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">④ DATOS + ACK: 37 bytes (2 + 35 de texto)</text>
+<text x="380" y="328" class="t t-xs t-mono" text-anchor="middle">seq = 5001 · ack = 1015</text>
+<text x="380" y="344" class="t t-xs t-mono" text-anchor="middle">«[198.51.100.130:40213] hola, mundo!»</text>
+<line x1="190" y1="372" x2="570" y2="402" class="ln s-tra" marker-end="url(#a08b-tra)" style="stroke-width:1.8"/>
+<text x="380" y="381" class="t t-s t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">⑤ FIN + ACK (A llama a close)</text>
+<text x="380" y="404" class="t t-xs t-mono" text-anchor="middle">seq = 1015 · ack = 5038</text>
+<line x1="570" y1="424" x2="190" y2="454" class="ln s-enl" marker-end="url(#a08b-enl)" style="stroke-width:1.8"/>
+<text x="380" y="433" class="t t-s t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">⑥ ACK</text>
+<text x="380" y="456" class="t t-xs t-mono" text-anchor="middle">ack = 1016</text>
+<line x1="570" y1="476" x2="190" y2="506" class="ln s-enl" marker-end="url(#a08b-enl)" style="stroke-width:1.8"/>
+<text x="380" y="485" class="t t-s t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">⑦ FIN + ACK (close del servidor)</text>
+<text x="380" y="508" class="t t-xs t-mono" text-anchor="middle">seq = 5038 · ack = 1016</text>
+<line x1="190" y1="528" x2="570" y2="558" class="ln s-tra" marker-end="url(#a08b-tra)" style="stroke-width:1.8"/>
+<text x="380" y="537" class="t t-s t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">⑧ ACK</text>
+<text x="380" y="560" class="t t-xs t-mono" text-anchor="middle">ack = 5039</text>
+<text x="170" y="112" class="t t-xs t-b t-m" text-anchor="end">CLOSED</text>
+<text x="170" y="128" class="t t-xs t-b k-tra" text-anchor="end">SYN_SENT</text>
+<text x="170" y="210" class="t t-xs t-b k-enl" text-anchor="end">ESTABLISHED</text>
+<text x="170" y="380" class="t t-xs t-b k-fis" text-anchor="end">FIN_WAIT_1</text>
+<text x="170" y="452" class="t t-xs t-b k-fis" text-anchor="end">FIN_WAIT_2</text>
+<text x="170" y="512" class="t t-xs t-b k-fis" text-anchor="end">TIME_WAIT</text>
+<text x="590" y="112" class="t t-xs t-b t-m" text-anchor="start">LISTEN</text>
+<text x="590" y="158" class="t t-xs t-b k-tra" text-anchor="start">SYN_RCVD</text>
+<text x="590" y="262" class="t t-xs t-b k-enl" text-anchor="start">ESTABLISHED</text>
+<text x="590" y="406" class="t t-xs t-b k-apl" text-anchor="start">CLOSE_WAIT</text>
+<text x="590" y="488" class="t t-xs t-b k-apl" text-anchor="start">LAST_ACK</text>
+<text x="590" y="566" class="t t-xs t-b t-m" text-anchor="start">CLOSED</text>
+<rect x="182" y="530" width="16" height="96" rx="6" class="c-fis"/>
+<text x="170" y="574" class="t t-s t-b k-fis" text-anchor="end">2·MSL</text><text x="170" y="590" class="t t-xs t-m" text-anchor="end">(Linux: 60 s)</text>
+<text x="170" y="624" class="t t-xs t-m" text-anchor="end">CLOSED</text>
+<text x="30" y="124" class="t t-xs t-mono t-m" text-anchor="start">0 ms</text>
+<text x="30" y="176" class="t t-xs t-mono t-m" text-anchor="start">10 ms</text>
+<text x="30" y="228" class="t t-xs t-mono t-m" text-anchor="start">20 ms</text>
+<text x="30" y="258" class="t t-xs t-mono t-m" text-anchor="start">30 ms</text>
+<rect x="780" y="120" width="8" height="134" rx="3" class="c-tra"/>
+<text x="800" y="179" class="t t-s t-b" text-anchor="start">Apertura</text>
+<text x="800" y="195" class="t t-xs t-m" text-anchor="start">1 RTT (20 ms)</text>
+<text x="800" y="209" class="t t-xs t-m" text-anchor="start">antes de enviar datos</text>
+<rect x="780" y="296" width="8" height="30" rx="3" class="c-apl"/>
+<text x="800" y="303" class="t t-s t-b" text-anchor="start">Datos</text>
+<text x="800" y="319" class="t t-xs t-m" text-anchor="start"></text>
+<text x="800" y="333" class="t t-xs t-m" text-anchor="start"></text>
+<rect x="780" y="372" width="8" height="186" rx="3" class="c-fis"/>
+<text x="800" y="457" class="t t-s t-b" text-anchor="start">Cierre</text>
+<text x="800" y="473" class="t t-xs t-m" text-anchor="start">4 segmentos</text>
+<text x="800" y="487" class="t t-xs t-m" text-anchor="start">2 FIN y 2 ACK</text>
+<rect x="40" y="650" width="430" height="80" rx="6" class="caja"/>
+<text x="255" y="670" class="t t-s t-b" text-anchor="middle">Qué se acuerda en el saludo</text>
+<text x="255" y="688" class="t t-xs" text-anchor="middle">Los números iniciales (al azar en la práctica) y las opciones</text>
+<text x="255" y="703" class="t t-xs" text-anchor="middle">de cada lado, que solo se activan si los dos las ofrecen.</text>
+<text x="255" y="718" class="t t-xs" text-anchor="middle">SYN y FIN gastan un número: por eso el acuse es 1001 y no 1000.</text>
+<rect x="490" y="650" width="430" height="80" rx="6" class="caja"/>
+<text x="705" y="670" class="t t-s t-b" text-anchor="middle">Por qué TIME_WAIT</text>
+<text x="705" y="688" class="t t-xs" text-anchor="middle">Si el último ACK se pierde, el servidor retransmite su FIN y A</text>
+<text x="705" y="703" class="t t-xs" text-anchor="middle">debe seguir ahí. Y un segmento viejo de esta conexión no puede</text>
+<text x="705" y="718" class="t t-xs" text-anchor="middle">confundirse con los de una conexión nueva con los mismos puertos.</text>
+</svg></div><figcaption><b>La vida de una conexión, con los números del chat.</b> El extremo A (<code>192.168.1.23</code>, puerto efímero 52311, antes del NAT) conecta al servidor del chat (<code>203.0.113.10</code>, puerto 5050), con un <b>RTT</b> (<i>round-trip time</i>, tiempo de ida y vuelta) de 20 ms. <b>Apertura:</b> ① A envía SYN con su número inicial, 1000, y sus opciones. ② El servidor, que estaba en LISTEN, responde con SYN y ACK: su número inicial, 5000, y el acuse 1001 (un SYN consume un número). ③ A confirma con ACK 5001 y envía en el mismo segmento su primer mensaje, de 14 bytes (2 de longitud y 12 de texto, «hola, mundo!»); A llega a ESTABLISHED a los 20 ms y el servidor, a los 30 ms. <b>Datos:</b> ④ el servidor responde con 37 bytes (2 de longitud y 35 de texto): ve a A como <code>198.51.100.130:40213</code>, así que el texto es <code>[198.51.100.130:40213] hola, mundo!</code>. <b>Cierre:</b> ⑤ A llama a <code>close</code> y envía FIN con número 1015 (1001 más 14 bytes) y acuse 5038 (5001 más 37). ⑥ El servidor lo confirma con ACK 1016. ⑦ Al llamar a <code>close</code>, envía su FIN, con número 5038. ⑧ A responde con ACK 5039 y entra en TIME_WAIT, el estado de espera que se explica abajo.</figcaption></figure><div class="prose"><p>Hay varios detalles que dan sentido a las tres vías. El <b>número inicial de secuencia</b> (<i>initial sequence number</i>, ISN) no empieza en cero: lo elige cada lado al azar, para que un segmento rezagado de una conexión anterior entre los mismos puertos no se confunda con uno nuevo, y para que un tercero no pueda adivinarlo e inyectar segmentos falsos (<a href="https://www.rfc-editor.org/rfc/rfc6528" target="_blank" rel="noopener">RFC 6528</a>). El SYN y el FIN <b>ocupan un número de secuencia</b> aunque no lleven datos, por eso el acuse es 1001 y no 1000. Y los dos lados negocian sus opciones solo si ambos las ofrecen en su SYN.</p><p>El costo es un RTT: con 20 ms entre el extremo A y el servidor, A no puede enviar datos hasta que llega el SYN+ACK. Es el primero de los viajes que contará el capítulo sobre QUIC (TCP más <b>TLS</b> (<i>Transport Layer Security</i>, seguridad de la capa de transporte) 1.3 son 3 RTT hasta el primer byte de respuesta, y QUIC lo reduce a 2 o a 1). Si el SYN se pierde, el <b>RTO</b> (<i>retransmission timeout</i>, plazo de retransmisión) inicial es de 1 s (<a href="https://www.rfc-editor.org/rfc/rfc6298" target="_blank" rel="noopener">RFC 6298</a>) y se duplica en cada reintento, 1, 2, 4... segundos: la causa de las conexiones que «se cuelgan un segundo» en redes con pérdidas. Si el servidor tuviera que reservar memoria por cada SYN, un atacante podría agotarla con una inundación de SYN falsos (<i>SYN flood</i>); la defensa habitual son las <b>cookies de SYN</b> (<i>SYN cookies</i>), con las que el servidor codifica la información de la conexión en su propio número inicial y no guarda nada hasta recibir el ACK final.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Captura el saludo de tres vías y sigue una conexión</h3></div><p>Vas a abrir una página con <code>curl</code> mientras Wireshark captura, y a mirar la conexión TCP completa. Wireshark es gratuito y se descarga de wireshark.org. La captura es de tu propio tráfico, y la página es de ejemplo.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -s -o NUL https://example.com</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -s -o /dev/null https://example.com</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Abre Wireshark, elige la interfaz que tiene tráfico (Wi-Fi o Ethernet) y empieza a capturar. En el filtro de visualización escribe <code>tcp.port == 443</code>.</span></li><li><span>Corre el comando de arriba y detén la captura.</span></li><li><span>Mira los tres primeros paquetes. Pulsa uno y abre «Transmission Control Protocol»: en «Flags», busca SYN y ACK; en «Options», el MSS, la escala de ventana y SACK permitido.</span></li><li><span>Con el botón derecho en cualquier paquete, elige «Follow» y luego «TCP Stream». Después, en el menú «Statistics», abre «TCP Stream Graphs» y «Time Sequence (Stevens)».</span></li></ol><p><b>Qué observar:</b> el saludo de tres vías: un paquete con SYN, uno con SYN y ACK y uno con ACK, con los números de secuencia relativos 0 y 0 (Wireshark los muestra relativos; en «Preferences» puedes ver los reales). El tiempo entre el primero y el segundo es el RTT hasta el servidor. En la gráfica de secuencia, una línea que sube sin saltos significa que no hubo retransmisiones; un escalón repetido es un segmento retransmitido.</p></div><div class="prose"><p>El cierre es más sutil que la apertura, porque TCP es <b>bidireccional</b>: son dos flujos, y cada uno se cierra por separado. Cada lado envía un FIN cuando termina de enviar y cada FIN se confirma con su propio ACK; por eso el cierre completo son cuatro segmentos (aunque el ACK de uno y el FIN del otro suelen viajar juntos, y quedan tres). Un lado puede cerrar su envío y seguir <b>recibiendo</b>: es el <b>medio cierre</b> (<i>half-close</i>), que la API de <i>sockets</i> expone con <code>shutdown</code>.</p><p>En la figura, el cierre son los pasos ⑤ a ⑧. El extremo A llama a <code>close</code> primero: envía FIN y pasa a FIN_WAIT_1. El servidor lo confirma y pasa a CLOSE_WAIT; A pasa a FIN_WAIT_2. El servidor todavía puede enviar datos hasta que su aplicación llame a <code>close</code>: entonces envía su FIN y pasa a LAST_ACK. A confirma y entra en <b>TIME_WAIT</b> (<i>espera por tiempo</i>), donde espera el doble del <b>MSL</b> (<i>maximum segment lifetime</i>, la vida máxima de un segmento en la red), el llamado 2·MSL, antes de liberar la conexión. El servidor, que cerró de segundo, libera la suya de inmediato. El estado más famoso del cierre es TIME_WAIT: quien cierra primero se queda esperando 2·MSL, que son 4 minutos en el RFC (con un MSL de 2 minutos). En la práctica Linux fija todo el TIME_WAIT en 60 s y Windows usa 2 minutos por defecto. Hay dos razones. Si el último ACK se perdió, el otro lado retransmitirá su FIN y alguien debe estar ahí para contestar. Y mientras tanto, ningún segmento rezagado de esta conexión puede confundirse con los de una conexión nueva con los mismos puertos. Un servidor que cierra miles de conexiones por segundo acumula miles de TIME_WAIT, y es uno de los primeros síntomas de que el cierre debería hacerlo el cliente, o de que conviene reutilizar conexiones (<b>HTTP</b> persistente: <i>HyperText Transfer Protocol</i>, protocolo de transferencia de hipertexto, que mantiene abierta la conexión entre peticiones). Un cierre también puede ser <b>abrupto</b>: la bandera RST descarta la conexión sin ceremonia, y se envía cuando llega un segmento a un puerto sin nadie escuchando o a una conexión que no existe.</p><p>Todo lo anterior se resume en la <b>máquina de estados</b> de TCP, con once estados y las transiciones por eventos de la aplicación (<code>listen</code>, <code>connect</code>, <code>close</code>) y por segmentos recibidos.</p></div><figure class="fig fig-esquema" id="08-diagrama-3"><div class="lienzo"><svg viewBox="0 0 960 680" style="min-width:860px" role="img" aria-label="Máquina de estados de TCP con sus once estados. Apertura: CLOSED pasa a LISTEN con una apertura pasiva, o a SYN_SENT al llamar a connect y enviar SYN; LISTEN pasa a SYN_RCVD al recibir SYN y responder SYN y ACK; SYN_SENT pasa a ESTABLISHED al recibir SYN y ACK y responder ACK, o a SYN_RCVD si recibe SYN (apertura simultánea); SYN_RCVD pasa a ESTABLISHED al recibir ACK. Cierre activo: ESTABLISHED, al cerrar, envía FIN y pasa a FIN_WAIT_1; con el ACK pasa a FIN_WAIT_2; con el FIN del otro pasa a TIME_WAIT; si recibe un FIN antes de su ACK, pasa a CLOSING y luego a TIME_WAIT. Cierre pasivo: al recibir FIN pasa a CLOSE_WAIT, al cerrar envía FIN y pasa a LAST_ACK, y con el ACK llega a CLOSED. TIME_WAIT espera 2 MSL y pasa a CLOSED." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a08c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a08c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a08c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a08c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a08c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA MÁQUINA DE ESTADOS DE TCP</text>
+<rect x="415" y="48" width="130" height="36" rx="6" class="caja"/>
+<text x="480" y="70" class="t t-s t-b t-mono" text-anchor="middle">CLOSED</text>
+<rect x="125" y="132" width="130" height="36" rx="6" class="c-tra"/>
+<text x="190" y="154" class="t t-s t-b t-mono" text-anchor="middle">LISTEN</text>
+<rect x="705" y="132" width="130" height="36" rx="6" class="c-tra"/>
+<text x="770" y="154" class="t t-s t-b t-mono" text-anchor="middle">SYN_SENT</text>
+<rect x="125" y="232" width="130" height="36" rx="6" class="c-tra"/>
+<text x="190" y="254" class="t t-s t-b t-mono" text-anchor="middle">SYN_RCVD</text>
+<rect x="415" y="312" width="130" height="36" rx="6" class="c-enl"/>
+<text x="480" y="334" class="t t-s t-b t-mono" text-anchor="middle">ESTABLISHED</text>
+<rect x="125" y="412" width="130" height="36" rx="6" class="c-apl"/>
+<text x="190" y="434" class="t t-s t-b t-mono" text-anchor="middle">CLOSE_WAIT</text>
+<rect x="125" y="502" width="130" height="36" rx="6" class="c-apl"/>
+<text x="190" y="524" class="t t-s t-b t-mono" text-anchor="middle">LAST_ACK</text>
+<rect x="125" y="602" width="130" height="36" rx="6" class="caja"/>
+<text x="190" y="624" class="t t-s t-b t-mono" text-anchor="middle">CLOSED</text>
+<rect x="705" y="412" width="130" height="36" rx="6" class="c-fis"/>
+<text x="770" y="434" class="t t-s t-b t-mono" text-anchor="middle">FIN_WAIT_1</text>
+<rect x="705" y="502" width="130" height="36" rx="6" class="c-fis"/>
+<text x="770" y="524" class="t t-s t-b t-mono" text-anchor="middle">FIN_WAIT_2</text>
+<rect x="415" y="462" width="130" height="36" rx="6" class="c-fis"/>
+<text x="480" y="484" class="t t-s t-b t-mono" text-anchor="middle">CLOSING</text>
+<rect x="415" y="562" width="130" height="36" rx="6" class="c-fis"/>
+<text x="480" y="584" class="t t-s t-b t-mono" text-anchor="middle">TIME_WAIT</text>
+<line x1="440" y1="80" x2="240" y2="132" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="300" y="96" class="t t-xs" text-anchor="end">apertura pasiva</text>
+<text x="300" y="109" class="t t-xs" text-anchor="end">listen()</text>
+<line x1="520" y1="80" x2="730" y2="132" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="660" y="96" class="t t-xs" text-anchor="start">connect()</text>
+<text x="660" y="109" class="t t-xs" text-anchor="start">envía SYN</text>
+<line x1="190" y1="168" x2="190" y2="232" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="200" y="196" class="t t-xs" text-anchor="start">recibe SYN</text>
+<text x="200" y="209" class="t t-xs" text-anchor="start">envía SYN+ACK</text>
+<line x1="770" y1="168" x2="545" y2="312" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="690" y="226" class="t t-xs" text-anchor="start">recibe SYN+ACK</text>
+<text x="690" y="239" class="t t-xs" text-anchor="start">envía ACK</text>
+<line x1="250" y1="268" x2="420" y2="316" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="400" y="280" class="t t-xs" text-anchor="end">recibe ACK</text>
+<line x1="710" y1="160" x2="255" y2="240" class="ln s-red ln-d" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="420" y="238" class="t t-xs" text-anchor="middle">apertura simultánea: recibe SYN, envía SYN+ACK</text>
+<line x1="440" y1="348" x2="255" y2="412" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="300" y="372" class="t t-xs" text-anchor="end">recibe FIN</text>
+<text x="300" y="385" class="t t-xs" text-anchor="end">envía ACK</text>
+<line x1="520" y1="348" x2="730" y2="412" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="660" y="372" class="t t-xs" text-anchor="start">close()</text>
+<text x="660" y="385" class="t t-xs" text-anchor="start">envía FIN</text>
+<line x1="190" y1="448" x2="190" y2="502" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="200" y="470" class="t t-xs" text-anchor="start">close()</text>
+<text x="200" y="483" class="t t-xs" text-anchor="start">envía FIN</text>
+<line x1="190" y1="538" x2="190" y2="602" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="200" y="566" class="t t-xs" text-anchor="start">recibe ACK</text>
+<line x1="770" y1="448" x2="770" y2="502" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="780" y="470" class="t t-xs" text-anchor="start">recibe ACK</text>
+<line x1="705" y1="444" x2="540" y2="468" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="640" y="424" class="t t-xs" text-anchor="middle">recibe FIN</text>
+<text x="640" y="437" class="t t-xs" text-anchor="middle">(cierre simultáneo)</text>
+<line x1="480" y1="498" x2="480" y2="562" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="490" y="526" class="t t-xs" text-anchor="start">recibe ACK</text>
+<line x1="705" y1="536" x2="540" y2="570" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="650" y="534" class="t t-xs" text-anchor="middle">recibe FIN, envía ACK</text>
+<line x1="415" y1="590" x2="255" y2="612" class="ln s-red" marker-end="url(#a08c-red)" style="stroke-width:1.6"/>
+<text x="335" y="586" class="t t-xs" text-anchor="middle">espera 2·MSL</text>
+<rect x="780" y="590" width="14" height="14" rx="6" class="c-tra"/>
+<text x="800" y="602" class="t t-xs" text-anchor="start">apertura</text>
+<rect x="780" y="612" width="14" height="14" rx="6" class="c-enl"/>
+<text x="800" y="624" class="t t-xs" text-anchor="start">datos</text>
+<rect x="780" y="634" width="14" height="14" rx="6" class="c-fis"/>
+<text x="800" y="646" class="t t-xs" text-anchor="start">cierre activo</text>
+<rect x="780" y="656" width="14" height="14" rx="6" class="c-apl"/>
+<text x="800" y="668" class="t t-xs" text-anchor="start">cierre pasivo</text>
+</svg></div><figcaption><b>La máquina de estados de TCP.</b> En violeta, la apertura: el servidor pasa de CLOSED a LISTEN al llamar a <code>listen</code>, y a SYN_RCVD al recibir un SYN; el cliente pasa a SYN_SENT al llamar a <code>connect</code>. Los dos llegan a ESTABLISHED (verde). En naranja, el cierre activo (quien llama a <code>close</code> primero): FIN_WAIT_1, FIN_WAIT_2 y TIME_WAIT, o CLOSING si los dos cierran a la vez. En rosa, el cierre pasivo: CLOSE_WAIT y LAST_ACK. La línea punteada es la apertura simultánea, rara pero válida.</figcaption></figure><div class="prose"><p>Los estados son el vocabulario con que se diagnostica una conexión. Muchas conexiones en <code>CLOSE_WAIT</code> en un servidor indican que <b>su aplicación no cierra los <i>sockets</b></i> (el otro lado cerró y la aplicación no llamó a <code>close</code>): es un error del programa, no de la red. Muchas en <code>SYN_RCVD</code> son una inundación de SYN o un cliente que desapareció tras el primer segmento. Muchas en <code>TIME_WAIT</code> son normales en un servidor de conexiones cortas.</p></div><div class="lab" id="08-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>La máquina de estados de TCP: provoca una apertura, un cierre simultáneo o una pérdida en el saludo</h3></div><p class="hint">Carga «Se pierde el SYN+ACK»: A queda en SYN_SENT y B en SYN_RCVD, y ninguno avanza. Pulsa «vence el temporizador» en A y entrega lo que aparezca en cada sentido: A reenvía el SYN, B vuelve a contestar y los dos llegan a ESTABLISHED. Después prueba «Cierre simultáneo»: los dos extremos pasan por FIN_WAIT_1, CLOSING y TIME_WAIT. Con «Conexión rechazada» (A en <code>connect()</code> y B sin <code>listen()</code>), entrega el SYN y luego el RST que B devuelve: A vuelve a CLOSED.</p><style>
+[id="08-lab-1"] .r8a-pre{display:flex;flex-wrap:wrap;gap:6px}
+[id="08-lab-1"] .r8a-esc{display:grid;grid-template-columns:minmax(150px,1fr) minmax(170px,1.2fr) minmax(150px,1fr);gap:10px;align-items:start}
+[id="08-lab-1"] .r8a-ext{border:1.5px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:8px;background:var(--card);min-width:0}
+[id="08-lab-1"] .r8a-ext h4{margin:0;font:700 .95rem var(--f-display)}
+[id="08-lab-1"] .r8a-ext small{color:var(--muted);font:500 .74rem var(--f-mono)}
+[id="08-lab-1"] .r8a-est{font:700 1.05rem var(--f-mono);padding:8px 10px;border-radius:8px;text-align:center;border:2px solid var(--line);background:var(--paper)}
+[id="08-lab-1"] .r8a-est.ap{background:var(--c-tra-s);border-color:var(--c-tra);color:var(--c-tra)}
+[id="08-lab-1"] .r8a-est.es{background:var(--c-enl-s);border-color:var(--c-enl);color:var(--c-enl)}
+[id="08-lab-1"] .r8a-est.ca{background:var(--c-fis-s);border-color:var(--c-fis);color:var(--c-fis)}
+[id="08-lab-1"] .r8a-est.cp{background:var(--c-apl-s);border-color:var(--c-apl);color:var(--c-apl)}
+[id="08-lab-1"] .r8a-est.ce{color:var(--muted)}
+[id="08-lab-1"] .r8a-ext .btns button{font-size:.78rem;padding:5px 8px}
+[id="08-lab-1"] .r8a-can{display:grid;gap:8px}
+[id="08-lab-1"] .r8a-fila{border:1px dashed var(--line);border-radius:8px;padding:6px 8px;min-height:50px;display:grid;gap:4px;align-content:start}
+[id="08-lab-1"] .r8a-fila b{font:600 .72rem var(--f-display);color:var(--muted)}
+[id="08-lab-1"] .r8a-seg{display:inline-block;font:700 .78rem var(--f-mono);padding:2px 8px;border-radius:6px;border:1.5px solid;margin:1px 3px 1px 0}
+[id="08-lab-1"] .r8a-seg.syn{background:var(--c-tra-s);border-color:var(--c-tra);color:var(--c-tra)}
+[id="08-lab-1"] .r8a-seg.ack{background:var(--c-enl-s);border-color:var(--c-enl);color:var(--c-enl)}
+[id="08-lab-1"] .r8a-seg.fin{background:var(--c-fis-s);border-color:var(--c-fis);color:var(--c-fis)}
+[id="08-lab-1"] .r8a-seg.rst{background:var(--c-apl-s);border-color:var(--c-apl);color:var(--c-apl)}
+[id="08-lab-1"] .r8a-reg{font:500 .8rem var(--f-mono);background:var(--paper);border-radius:8px;padding:8px 10px;max-height:190px;overflow:auto;display:grid;gap:2px}
+[id="08-lab-1"] .r8a-reg div:first-child{font-weight:700;color:var(--accent)}
+@media (max-width:760px){[id="08-lab-1"] .r8a-esc{grid-template-columns:1fr}}
+</style>
+<div class="r8a-pre" role="group" aria-label="Escenarios">
+  <button type="button" data-esc="reset">Reiniciar</button>
+  <button type="button" data-esc="apertura">Apertura normal</button>
+  <button type="button" data-esc="perdida">Se pierde el SYN+ACK</button>
+  <button type="button" data-esc="simabrir">Apertura simultánea</button>
+  <button type="button" data-esc="rechazo">Conexión rechazada (sin listen)</button>
+  <button type="button" data-esc="cierre">Apertura y cierre normal</button>
+  <button type="button" data-esc="simcerrar">Cierre simultáneo</button>
+</div>
+<div class="r8a-esc">
+  <div class="r8a-ext" id="r8a-xa">
+    <h4>Extremo A</h4><small>192.168.1.23:52311</small>
+    <div class="r8a-est" id="r8a-ea"></div>
+    <div class="btns" role="group" aria-label="Acciones de A">
+      <button type="button" data-ev="A:listen">listen()</button>
+      <button type="button" data-ev="A:connect">connect()</button>
+      <button type="button" data-ev="A:close">close()</button>
+      <button type="button" data-ev="A:rto">vence el temporizador</button>
+      <button type="button" data-ev="A:msl">pasan 2·MSL</button>
+    </div>
+  </div>
+  <div class="r8a-can">
+    <div class="r8a-fila" id="r8a-ab"><b>A → B en el camino</b><div id="r8a-ab-l"></div></div>
+    <div class="btns" role="group" aria-label="Canal A hacia B">
+      <button type="button" data-ev="AB:entrega">Entregar el primero</button>
+      <button type="button" data-ev="AB:pierde">Perderlo</button>
+    </div>
+    <div class="r8a-fila" id="r8a-ba"><b>B → A en el camino</b><div id="r8a-ba-l"></div></div>
+    <div class="btns" role="group" aria-label="Canal B hacia A">
+      <button type="button" data-ev="BA:entrega">Entregar el primero</button>
+      <button type="button" data-ev="BA:pierde">Perderlo</button>
+    </div>
+  </div>
+  <div class="r8a-ext" id="r8a-xb">
+    <h4>Servidor del chat (B)</h4><small>203.0.113.10:5050</small>
+    <div class="r8a-est" id="r8a-eb"></div>
+    <div class="btns" role="group" aria-label="Acciones de B">
+      <button type="button" data-ev="B:listen">listen()</button>
+      <button type="button" data-ev="B:connect">connect()</button>
+      <button type="button" data-ev="B:close">close()</button>
+      <button type="button" data-ev="B:rto">vence el temporizador</button>
+      <button type="button" data-ev="B:msl">pasan 2·MSL</button>
+    </div>
+  </div>
+</div>
+<div class="r8a-reg" id="r8a-reg" aria-live="polite"></div>
+<div class="readout texto" id="r8a-out" aria-live="polite"></div>
+<p class="hint">Los segmentos de este laboratorio solo llevan banderas: SYN, SYN+ACK, ACK, FIN y RST. En un TCP real, el ACK y el FIN del mismo extremo suelen viajar juntos. Puedes provocar cada transición con los botones, o cargar un escenario y seguir tocando: haz vencer el temporizador de quien esperaba, entrega lo que aparezca en cada sentido y mira cómo el otro extremo vuelve a contestar.</p></div></section>
+<section><h2>Control de flujo: la ventana del receptor</h2><div class="prose"><p>El receptor de TCP tiene un búfer donde deja los bytes hasta que la aplicación hace <code>recv</code>. Si el emisor es más rápido que la aplicación, el búfer se llena y habría que descartar bytes. El <b>control de flujo</b> (<i>flow control</i>) lo evita: en cada ACK, el receptor anuncia su <b>ventana</b> (<i>receive window</i>, <code>rwnd</code>), el espacio libre de su búfer, y el emisor nunca tiene más bytes sin confirmar que esa ventana.</p></div><div class="analogia"><b>Imagínalo así</b><p>Un cocinero pasa platos a un mesero por una ventanilla de la cocina. El mesero solo tiene una charola con espacio para seis platos. Cada vez que se lleva uno a la mesa, avisa «tengo espacio para uno más». El cocinero no pone platos en la ventanilla si la charola está llena, por rápido que cocine. La ventana de TCP es el espacio libre de la charola, y el aviso viaja en cada acuse.</p></div><div class="prose"><p>La ventana es <b>deslizante</b> (<i>sliding window</i>): se mueve hacia adelante a medida que llegan acuses. Con la notación del RFC, <code>SND.UNA</code> es el primer byte sin confirmar, <code>SND.NXT</code> el próximo que se enviará y <code>SND.UNA + SND.WND</code> el límite: el emisor puede enviar hasta ahí. Lo que ya se envió y no se confirmó está «en vuelo».</p></div><figure class="fig fig-esquema" id="08-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 480" style="min-width:820px" role="img" aria-label="Ventana deslizante de TCP sobre el flujo de bytes. El emisor tiene cuatro zonas: bytes ya confirmados (antes de SND.UNA = 4381), bytes enviados sin confirmar (de 4381 a 7300, dos segmentos de 1460), bytes que puede enviar aún (de 7301 a 13140, 5840 bytes, cuatro segmentos) y bytes que no puede enviar todavía (desde 13141). La ventana anunciada por el receptor es 8760 bytes, seis segmentos, contada desde SND.UNA. Abajo, el búfer del receptor: la aplicación ha leído hasta cierto byte, el receptor tiene datos sin leer, y el espacio libre es la ventana que anuncia." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a08e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a08e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a08e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a08e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a08e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL CONTROL DE FLUJO: LA VENTANA DEL RECEPTOR SOBRE EL FLUJO DE BYTES</text>
+<text x="52" y="72" class="t t-xs t-m" text-anchor="end">bytes</text>
+<rect x="60" y="70" width="84" height="50" rx="3" class="c-enl"/>
+<text x="102" y="100" class="t t-s t-b" text-anchor="middle">seg 1</text>
+<rect x="144" y="70" width="84" height="50" rx="3" class="c-enl"/>
+<text x="186" y="100" class="t t-s t-b" text-anchor="middle">seg 2</text>
+<rect x="228" y="70" width="84" height="50" rx="3" class="c-enl"/>
+<text x="270" y="100" class="t t-s t-b" text-anchor="middle">seg 3</text>
+<rect x="312" y="70" width="84" height="50" rx="3" class="c-fis"/>
+<text x="354" y="100" class="t t-s t-b" text-anchor="middle">seg 4</text>
+<rect x="396" y="70" width="84" height="50" rx="3" class="c-fis"/>
+<text x="438" y="100" class="t t-s t-b" text-anchor="middle">seg 5</text>
+<rect x="480" y="70" width="84" height="50" rx="3" class="c-tra"/>
+<text x="522" y="100" class="t t-s t-b" text-anchor="middle">seg 6</text>
+<rect x="564" y="70" width="84" height="50" rx="3" class="c-tra"/>
+<text x="606" y="100" class="t t-s t-b" text-anchor="middle">seg 7</text>
+<rect x="648" y="70" width="84" height="50" rx="3" class="c-tra"/>
+<text x="690" y="100" class="t t-s t-b" text-anchor="middle">seg 8</text>
+<rect x="732" y="70" width="84" height="50" rx="3" class="c-tra"/>
+<text x="774" y="100" class="t t-s t-b" text-anchor="middle">seg 9</text>
+<rect x="816" y="70" width="84" height="50" rx="3" class="caja"/>
+<text x="858" y="100" class="t t-s t-b" text-anchor="middle">seg 10</text>
+<text x="60" y="142" class="t t-xs t-mono t-m" text-anchor="middle">1</text>
+<line x1="312" y1="122" x2="312" y2="160" class="ln s-apl" style="stroke-width:1.6"/>
+<text x="312" y="176" class="t t-xs t-b k-apl" text-anchor="middle">SND.UNA</text>
+<text x="312" y="191" class="t t-xs t-mono" text-anchor="middle">4381</text>
+<line x1="480" y1="122" x2="480" y2="160" class="ln s-apl" style="stroke-width:1.6"/>
+<text x="480" y="176" class="t t-xs t-b k-apl" text-anchor="middle">SND.NXT</text>
+<text x="480" y="191" class="t t-xs t-mono" text-anchor="middle">7301</text>
+<line x1="900" y1="122" x2="900" y2="160" class="ln s-apl" style="stroke-width:1.6"/>
+<text x="900" y="176" class="t t-xs t-b k-apl" text-anchor="middle">SND.UNA + SND.WND</text>
+<text x="900" y="191" class="t t-xs t-mono" text-anchor="middle">13141</text>
+<text x="186" y="150" class="t t-xs k-enl" text-anchor="middle">3 segmentos: 1–4380</text>
+<text x="396" y="150" class="t t-xs k-fis" text-anchor="middle">2 en vuelo: 4381–7300</text>
+<text x="690" y="150" class="t t-xs k-tra" text-anchor="middle">5.840 B utilizables (4 segmentos)</text>
+<line x1="312" y1="214" x2="900" y2="214" class="ln s-tra" marker-end="url(#a08e-tra)" style="stroke-width:1.6"/>
+<line x1="900" y1="214" x2="312" y2="214" class="ln s-tra" marker-end="url(#a08e-tra)" style="stroke-width:1.6"/>
+<text x="606" y="232" class="t t-s t-b k-tra" text-anchor="middle">ventana anunciada por el receptor: 8.760 bytes (6 segmentos)</text>
+<text x="480" y="280" class="t t-s t-b" text-anchor="middle">El búfer del receptor (donde TCP deja los datos hasta que la aplicación hace recv)</text>
+<rect x="60" y="296" width="252" height="44" rx="6" class="c-enl"/>
+<text x="186" y="322" class="t t-xs" text-anchor="middle">ya leído por la aplicación</text>
+<rect x="312" y="296" width="184.8" height="44" rx="6" class="c-fis"/>
+<text x="404.4" y="322" class="t t-xs" text-anchor="middle">recibido, sin leer</text>
+<rect x="496.8" y="296" width="403.2" height="44" rx="6" class="c-tra"/>
+<text x="698.4" y="322" class="t t-xs" text-anchor="middle">espacio libre = ventana que se anuncia en cada ACK</text>
+<text x="480" y="376" class="t t-s t-mono" text-anchor="middle">ventana = tamaño del búfer − bytes recibidos sin leer</text>
+<rect x="60" y="396" width="840" height="62" rx="6" class="caja"/>
+<text x="480" y="418" class="t t-xs" text-anchor="middle">Si la aplicación deja de leer, el búfer se llena y la ventana anunciada llega a cero: el emisor se detiene y sondea con segmentos de 1 byte.</text>
+<text x="480" y="436" class="t t-xs" text-anchor="middle">El campo de ventana mide 16 bits (máximo 65.535 bytes); la opción de escala de ventana lo multiplica por 2 elevado a un factor de hasta 14.</text>
+<text x="480" y="452" class="t t-xs t-b" text-anchor="middle">Con RTT de 20 ms y una ventana de 65.535 B, el techo es 26,2 Mbps; para 100 Mbps hacen falta 250 kB en vuelo.</text>
+</svg></div><figcaption><b>La ventana de envío y el búfer del receptor.</b> Arriba, el flujo de bytes en segmentos de 1.460 bytes: los tres primeros están confirmados (hasta el byte 4380), los segmentos 4 y 5 están en vuelo (4381 a 7300) y el emisor puede enviar los segmentos 6 a 9 (5.840 bytes) hasta llegar al límite de 13141. La ventana anunciada es de 8.760 bytes, seis segmentos. Abajo, el búfer del receptor: lo que la aplicación ya leyó, lo que llegó y espera ser leído, y el espacio libre, que es la ventana que se anuncia.</figcaption></figure><div class="prose"><p>Casos límite que explican decisiones de diseño. Si la aplicación del receptor deja de leer, el búfer se llena y la ventana anunciada llega a <b>cero</b>; el emisor se detiene. Para no quedarse esperando un aviso de «ya hay espacio» que podría perderse, el emisor lanza un <b>temporizador de persistencia</b> (<i>persist timer</i>) y envía sondeos de un byte hasta que la ventana se abra. Y si el receptor anunciara ventanas diminutas cada vez que se libera un byte, el emisor mandaría segmentos de un byte con 40 de cabeceras: es el <b>síndrome de la ventana tonta</b> (<i>silly window syndrome</i>), que se evita porque el receptor no anuncia espacio nuevo hasta que puede recibir un segmento completo o la mitad del búfer.</p><p>Hay un límite que sorprende. El campo de ventana tiene 16 bits, así que la ventana máxima es <b>65.535 bytes</b>. Con un RTT de 20 ms, el emisor puede enviar a lo sumo 65.535 bytes por RTT: 65.535 × 8 / 0,020 = <b>26,2 Mbps</b>, sin importar si el enlace es de 100 Mbps o de 10 Gbps. Para llenar un enlace de 100 Mbps con 20 ms de RTT hacen falta 250 kB en vuelo (el producto ancho de banda por retardo que ya conoces). La solución es la opción de <b>escala de ventana</b> (<i>window scale</i>, <a href="https://www.rfc-editor.org/rfc/rfc7323" target="_blank" rel="noopener">RFC 7323</a>), negociada en el SYN: multiplica el campo por una potencia de 2 de hasta 2¹⁴, y la ventana llega a 1 GiB. Por eso las capturas modernas muestran ventanas de cientos de kilobytes, y los sistemas actuales ajustan solos el búfer de recepción (<i>receive buffer auto-tuning</i>).</p><p>El control de flujo protege al receptor. No protege a la red: un emisor con una ventana anunciada de 1 GiB inundaría de golpe cualquier enlace del camino. De eso se encarga el capítulo siguiente: el emisor mantiene además una segunda ventana, la <b>ventana de congestión</b> (<code>cwnd</code>), y envía como máximo el menor de los dos valores.</p></div></section>
+<section><h2>Estimar el RTT y el temporizador: el algoritmo de Jacobson y Karels</h2><div class="prose"><p>El capítulo anterior dejó pendiente la pregunta más delicada de la confiabilidad: <b>¿cuánto esperar antes de retransmitir?</b> Demasiado poco, y se reenvía lo que nunca se perdió (retransmisiones innecesarias que además aumentan la congestión). Demasiado, y una pérdida real deja la conexión parada. El valor correcto es «un poco más que el RTT», pero el RTT cambia: con colas llenas puede multiplicarse por diez, y varía entre un camino y otro.</p><p>La primera versión de TCP (1981) calculaba un promedio móvil del RTT y esperaba entre 1,3 y 2 veces ese promedio. Funcionaba mal cuando la red se cargaba, y contribuyó al colapso por congestión de 1986 (capítulo siguiente). Van Jacobson y Michael Karels propusieron en 1988 usar <b>también la variación</b>: si el RTT oscila mucho, hay que esperar más. El estándar actual es el <a href="https://www.rfc-editor.org/rfc/rfc6298" target="_blank" rel="noopener">RFC 6298</a>. El emisor mantiene dos variables, el <b>RTT suavizado</b> (<code>SRTT</code>, <i>smoothed RTT</i>) y la <b>variación del RTT</b> (<code>RTTVAR</code>), con factores α = 1/8 y β = 1/4:</p><ul><li>Con la primera muestra R: <code>SRTT = R</code> y <code>RTTVAR = R/2</code>.</li><li>Con cada muestra nueva R: primero <code>RTTVAR = (1 − β)·RTTVAR + β·|SRTT − R|</code> y después <code>SRTT = (1 − α)·SRTT + α·R</code>.</li><li>El temporizador es <code>RTO = SRTT + 4·RTTVAR</code>, con un mínimo de 1 s.</li></ul><p>Con las muestras 100, 120, 80, 300 y 110 ms, el cálculo da:</p><div class="tbl"><table><thead><tr><th>Muestra</th><th>R (ms)</th><th>SRTT</th><th>RTTVAR</th><th>RTO sin el mínimo</th></tr></thead><tbody><tr><td>1</td><td>100</td><td>100,00</td><td>50,00</td><td>300,0</td></tr><tr><td>2</td><td>120</td><td>102,50</td><td>42,50</td><td>272,5</td></tr><tr><td>3</td><td>80</td><td>99,69</td><td>37,50</td><td>249,7</td></tr><tr><td>4</td><td>300</td><td>124,73</td><td>78,20</td><td>437,5</td></tr><tr><td>5</td><td>110</td><td>122,89</td><td>62,33</td><td>372,2</td></tr></tbody></table></div></div><figure class="fig fig-comparacion" id="08-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 460" style="min-width:760px" role="img" aria-label="Estimador del tiempo de ida y vuelta de TCP con cinco muestras de 100, 120, 80, 300 y 110 milisegundos. El promedio suavizado SRTT vale 100, 102,5, 99,69, 124,73 y 122,89 ms; la variación RTTVAR, 50, 42,5, 37,5, 78,2 y 62,33 ms; el temporizador RTO sin el mínimo de un segundo, 300, 272,5, 249,7, 437,5 y 372,2 ms. La muestra de 300 ms sube el RTO de 250 a 437 ms aunque mueve el promedio solo 25 ms." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a08g-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a08g-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a08g-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a08g-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a08g-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL ESTIMADOR DEL RTT (RFC 6298) CON CINCO MUESTRAS</text>
+<line x1="90" y1="360" x2="650" y2="360" class="ln"/>
+<line x1="90" y1="60" x2="90" y2="360" class="ln"/>
+<line x1="86" y1="360" x2="90" y2="360" class="ln"/>
+<text x="82" y="364" class="t t-xs t-m" text-anchor="end">0</text>
+<line x1="86" y1="300" x2="90" y2="300" class="ln"/>
+<text x="82" y="304" class="t t-xs t-m" text-anchor="end">100</text>
+<line x1="90" y1="300" x2="650" y2="300" class="vida"/>
+<line x1="86" y1="240" x2="90" y2="240" class="ln"/>
+<text x="82" y="244" class="t t-xs t-m" text-anchor="end">200</text>
+<line x1="90" y1="240" x2="650" y2="240" class="vida"/>
+<line x1="86" y1="180" x2="90" y2="180" class="ln"/>
+<text x="82" y="184" class="t t-xs t-m" text-anchor="end">300</text>
+<line x1="90" y1="180" x2="650" y2="180" class="vida"/>
+<line x1="86" y1="120" x2="90" y2="120" class="ln"/>
+<text x="82" y="124" class="t t-xs t-m" text-anchor="end">400</text>
+<line x1="90" y1="120" x2="650" y2="120" class="vida"/>
+<line x1="86" y1="60" x2="90" y2="60" class="ln"/>
+<text x="82" y="64" class="t t-xs t-m" text-anchor="end">500</text>
+<line x1="90" y1="60" x2="650" y2="60" class="vida"/>
+<text x="30" y="210" class="t t-xs t-m" text-anchor="middle">ms</text>
+<text x="130" y="378" class="t t-xs t-m" text-anchor="middle">muestra 1</text>
+<text x="250" y="378" class="t t-xs t-m" text-anchor="middle">muestra 2</text>
+<text x="370" y="378" class="t t-xs t-m" text-anchor="middle">muestra 3</text>
+<text x="490" y="378" class="t t-xs t-m" text-anchor="middle">muestra 4</text>
+<text x="610" y="378" class="t t-xs t-m" text-anchor="middle">muestra 5</text>
+<path d="M130.0 180.0 L250.0 196.5 L370.0 210.2 L490.0 97.5 L610.0 136.7" class="ln s-apl" style="stroke-width:2.4;fill:none"/>
+<path d="M130.0 300.0 L250.0 298.5 L370.0 300.2 L490.0 285.2 L610.0 286.3" class="ln s-tra" style="stroke-width:2.4;fill:none"/>
+<path d="M130.0 300.0 L250.0 288.0 L370.0 312.0 L490.0 180.0 L610.0 294.0" class="ln s-fis ln-d" style="stroke-width:1.6;fill:none"/>
+<circle cx="130" cy="300" r="4.5" class="c-fis"/>
+<circle cx="130" cy="300" r="4" class="c-tra"/>
+<circle cx="130" cy="180" r="4" class="c-apl"/>
+<circle cx="250" cy="288" r="4.5" class="c-fis"/>
+<circle cx="250" cy="298.5" r="4" class="c-tra"/>
+<circle cx="250" cy="196.5" r="4" class="c-apl"/>
+<circle cx="370" cy="312" r="4.5" class="c-fis"/>
+<circle cx="370" cy="300.188" r="4" class="c-tra"/>
+<circle cx="370" cy="210.188" r="4" class="c-apl"/>
+<circle cx="490" cy="180" r="4.5" class="c-fis"/>
+<circle cx="490" cy="285.164" r="4" class="c-tra"/>
+<circle cx="490" cy="97.4766" r="4" class="c-apl"/>
+<circle cx="610" cy="294" r="4.5" class="c-fis"/>
+<circle cx="610" cy="286.269" r="4" class="c-tra"/>
+<circle cx="610" cy="136.667" r="4" class="c-apl"/>
+<text x="624" y="140.667" class="t t-xs t-b k-apl" text-anchor="start">RTO 372,2</text>
+<text x="624" y="290.269" class="t t-xs t-b k-tra" text-anchor="start">SRTT 122,9</text>
+<text x="500" y="200" class="t t-xs t-b k-fis" text-anchor="start">muestra 300</text>
+<line x1="700" y1="90" x2="730" y2="90" class="ln s-fis ln-d" style="stroke-width:1.6"/>
+<text x="738" y="94" class="t t-xs" text-anchor="start">muestra R</text>
+<line x1="700" y1="112" x2="730" y2="112" class="ln s-tra" style="stroke-width:2.4"/>
+<text x="738" y="116" class="t t-xs" text-anchor="start">SRTT (promedio)</text>
+<line x1="700" y1="134" x2="730" y2="134" class="ln s-apl" style="stroke-width:2.4"/>
+<text x="738" y="138" class="t t-xs" text-anchor="start">RTO = SRTT + 4·RTTVAR</text>
+<text x="520" y="410" class="t t-xs t-m" text-anchor="middle">α = 1/8 · β = 1/4 · RTO mínimo de 1 s (aquí no se aplica para ver la dinámica)</text>
+<text x="520" y="430" class="t t-xs t-mono" text-anchor="middle">RTTVAR ← (1−β)·RTTVAR + β·|SRTT − R| · SRTT ← (1−α)·SRTT + α·R</text>
+</svg></div><figcaption><b>El estimador con cinco muestras.</b> La línea punteada son las muestras; la violeta, el promedio suavizado; la rosa, el temporizador. La muestra de 300 ms mueve el promedio solo 25 ms (de 100 a 124,7), pero sube el temporizador de 250 a 437 ms: la variación absorbe el pico y deja margen para el siguiente. Después, a medida que el RTT vuelve a la normalidad, la variación se desinfla poco a poco.</figcaption></figure><div class="prose"><p>Fíjate en lo que hace el algoritmo: el promedio reacciona despacio (1/8 de cada muestra), pero la desviación lo hace más rápido (1/4), y el RTO se apoya en la desviación con un factor de 4. Así el temporizador se ajusta a una red estable (RTT casi constante, RTO apenas arriba del RTT) y se ensancha en una variable.</p><p>Hay dos reglas más. La <b>regla de Karn</b> (1987): no medir el RTT con los segmentos retransmitidos, porque no se sabe si el ACK que llega responde a la copia original o a la retransmisión; la opción de <b>marcas de tiempo</b> (<a href="https://www.rfc-editor.org/rfc/rfc7323" target="_blank" rel="noopener">RFC 7323</a>) resuelve esa ambigüedad y permite medir también en ese caso. Y el <b>retroceso exponencial</b> (<i>exponential backoff</i>): cada vez que el temporizador vence y se retransmite, el RTO se <b>duplica</b>, hasta un máximo, y vuelve a calcularse con el siguiente acuse válido. En la práctica el mínimo de 1 s es conservador; Linux usa 200 ms, así que en una red con RTT de 20 ms un segmento perdido se detecta por temporizador al cabo de unos 200 ms, y por eso la retransmisión rápida de la sección siguiente es tan valiosa.</p></div><div class="lab" id="08-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El estimador del RTT: inyecta retardos con ruido y mira cómo se ajustan el promedio, la desviación y el temporizador</h3></div><p class="hint">Empieza con las cinco muestras del curso y comprueba la tabla de arriba. Luego genera 20 muestras con ruido de ±20 % y sube el retardo inyectado en la muestra 12: el RTO se dispara y baja despacio. Sube el ruido a 60 % y mira cómo el RTO se aleja del RTT medio. Activa el mínimo de 1 s y cuenta cuántas retransmisiones innecesarias se evitan. Escribe tus propias muestras: una serie constante deja RTTVAR cercano a cero.</p><style>
+[id="08-lab-2"] .r8b-fig{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+[id="08-lab-2"] .r8b-fig svg{display:block;width:100%;min-width:560px;height:auto;font-family:var(--f-display)}
+[id="08-lab-2"] .r8b-tabla{width:100%;border-collapse:collapse;font:500 .84rem var(--f-mono);min-width:480px}
+[id="08-lab-2"] .r8b-tabla th,[id="08-lab-2"] .r8b-tabla td{padding:3px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+[id="08-lab-2"] .r8b-tabla tr.pre td{color:var(--warm);font-weight:700}
+[id="08-lab-2"] .r8b-scroll{max-height:230px;overflow:auto}
+[id="08-lab-2"] .r8b-ent{display:grid;gap:4px;font:600 .82rem var(--f-display);color:var(--muted)}
+[id="08-lab-2"] .r8b-ent input[type=text]{font:600 .9rem var(--f-mono);padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%;box-sizing:border-box}
+[id="08-lab-2"] .r8b-ley{display:flex;flex-wrap:wrap;gap:6px 16px;font:500 .8rem var(--f-display);color:var(--muted)}
+[id="08-lab-2"] .r8b-ley i{display:inline-block;width:22px;border-top:3px solid;vertical-align:middle;margin-right:5px}
+</style>
+<div class="btns" role="group" aria-label="Datos">
+  <button type="button" id="r8b-curso">Las cinco muestras del curso</button>
+  <button type="button" id="r8b-gen">Generar muestras con ruido</button>
+  <button type="button" id="r8b-sem">Cambiar la semilla</button>
+</div>
+<label class="r8b-ent" for="r8b-txt">Muestras del RTT en ms, separadas por comas (también puedes escribirlas tú)
+  <input type="text" id="r8b-txt" value="100, 120, 80, 300, 110" spellcheck="false">
+</label>
+<div class="ctls">
+  <div class="ctl"><label for="r8b-base">RTT base</label><output id="r8b-base-o"></output><input type="range" id="r8b-base" min="10" max="400" step="5" value="100"></div>
+  <div class="ctl"><label for="r8b-ruido">Ruido (± % del RTT base)</label><output id="r8b-ruido-o"></output><input type="range" id="r8b-ruido" min="0" max="80" step="1" value="20"></div>
+  <div class="ctl"><label for="r8b-n">Número de muestras</label><output id="r8b-n-o"></output><input type="range" id="r8b-n" min="5" max="40" step="1" value="20"></div>
+  <div class="ctl"><label for="r8b-pico">Retardo inyectado en la muestra 12</label><output id="r8b-pico-o"></output><input type="range" id="r8b-pico" min="0" max="1000" step="10" value="300"></div>
+</div>
+<label style="display:flex;gap:8px;align-items:center;font:600 .88rem var(--f-display)"><input type="checkbox" id="r8b-min"> Aplicar el mínimo de 1 s del RFC 6298 al temporizador</label>
+<div class="r8b-ley" aria-hidden="true">
+  <span><i style="border-color:var(--c-fis);border-top-style:dashed"></i>muestra R</span>
+  <span><i style="border-color:var(--c-tra)"></i>SRTT (promedio)</span>
+  <span><i style="border-color:var(--c-apl)"></i>RTO (temporizador)</span>
+</div>
+<div class="r8b-fig"><svg id="r8b-svg" role="img" aria-label="Gráfica de las muestras del RTT, el promedio suavizado SRTT y el temporizador de retransmisión RTO"></svg></div>
+<div class="r8b-scroll"><table class="r8b-tabla" aria-label="Valores del estimador">
+  <thead><tr><th>#</th><th>R (ms)</th><th>SRTT</th><th>RTTVAR</th><th>SRTT + 4·RTTVAR</th><th>RTO aplicado</th></tr></thead>
+  <tbody id="r8b-filas"></tbody>
+</table></div>
+<div class="readout texto" id="r8b-out" aria-live="polite"></div>
+<p class="hint">Primera muestra: SRTT = R y RTTVAR = R/2. Después: RTTVAR = ¾·RTTVAR + ¼·|SRTT − R| y SRTT = ⅞·SRTT + ⅛·R, en ese orden. RTO = SRTT + 4·RTTVAR. Las filas en color son muestras que llegaron después de que el temporizador anterior ya habría vencido: una retransmisión innecesaria. Con las cinco muestras del curso y sin el mínimo, el RTO da 300; 272,5; 249,7; 437,5 y 372,2 ms.</p></div></section>
+<section><h2>Retransmisión rápida con tres acuses duplicados y SACK</h2><div class="prose"><p>Esperar al temporizador es lento: con el mínimo de 200 ms de Linux, cientos de milisegundos con la línea casi parada. Pero el receptor puede ayudar. Cuando llega un segmento <b>fuera de orden</b> (hay un hueco antes), no puede avanzar su acuse acumulativo, y responde de inmediato <b>repitiendo el mismo acuse</b>: es un <b>acuse duplicado</b> (<i>duplicate ACK</i>). Un solo duplicado puede ser un simple desorden de paquetes. <b>Tres acuses duplicados</b> seguidos (cuatro acuses iguales en total) son una señal fuerte de que un segmento se perdió y los siguientes sí llegan. Entonces el emisor retransmite el segmento perdido <b>sin esperar al temporizador</b>: es la <b>retransmisión rápida</b> (<i>fast retransmit</i>, <a href="https://www.rfc-editor.org/rfc/rfc5681" target="_blank" rel="noopener">RFC 5681</a>).</p></div><figure class="fig fig-flujo" id="08-diagrama-6"><div class="lienzo"><svg viewBox="0 0 960 800" style="min-width:820px" role="img" aria-label="Retransmisión rápida de TCP. El emisor envía seis segmentos de 1460 bytes numerados del 1 al 6; el 3 se pierde. Los segmentos 1 y 2 generan ACK 1461 y ACK 2921. Los segmentos 4, 5 y 6, que llegan fuera de orden, generan tres ACK duplicados de 2921, y los bloques SACK del receptor avisan que ya tiene 4381 a 5840, 4381 a 7300 y 4381 a 8760 (el RFC 2018 escribe el borde derecho de cada bloque como el siguiente byte: 5841, 7301 y 8761). Al tercer ACK duplicado el emisor retransmite el segmento 3 sin esperar el temporizador. El receptor, que ya tenía todo hasta 8760, responde ACK 8761." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a08f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a08f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a08f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a08f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a08f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">TRES ACK DUPLICADOS: RETRANSMITIR SIN ESPERAR AL TEMPORIZADOR</text>
+<rect x="100" y="40" width="140" height="44" rx="6" class="d-casa"/>
+<text x="170" y="66" class="t t-s t-b" text-anchor="middle">Emisor</text>
+<rect x="450" y="40" width="140" height="44" rx="6" class="d-sis"/>
+<text x="520" y="66" class="t t-s t-b" text-anchor="middle">Receptor</text>
+<line x1="170" y1="84" x2="170" y2="780" class="vida"/>
+<line x1="520" y1="84" x2="520" y2="780" class="vida"/>
+<line x1="170" y1="106" x2="520" y2="206" class="ln s-tra" marker-end="url(#a08f-tra)" style="stroke-width:1.8"/>
+<text x="240" y="121" class="t t-xs t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">seg 1</text>
+<line x1="170" y1="150" x2="520" y2="250" class="ln s-tra" marker-end="url(#a08f-tra)" style="stroke-width:1.8"/>
+<text x="240" y="165" class="t t-xs t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">seg 2</text>
+<line x1="170" y1="194" x2="387" y2="256" class="ln s-tra" style="stroke-width:1.8"/>
+<line x1="381" y1="250" x2="393" y2="262" class="ln s-apl" style="stroke-width:2.4"/>
+<line x1="381" y1="262" x2="393" y2="250" class="ln s-apl" style="stroke-width:2.4"/>
+<text x="240" y="209" class="t t-xs t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">seg 3</text>
+<line x1="170" y1="238" x2="520" y2="338" class="ln s-tra" marker-end="url(#a08f-tra)" style="stroke-width:1.8"/>
+<text x="240" y="253" class="t t-xs t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">seg 4</text>
+<line x1="170" y1="282" x2="520" y2="382" class="ln s-tra" marker-end="url(#a08f-tra)" style="stroke-width:1.8"/>
+<text x="240" y="297" class="t t-xs t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">seg 5</text>
+<line x1="170" y1="326" x2="520" y2="426" class="ln s-tra" marker-end="url(#a08f-tra)" style="stroke-width:1.8"/>
+<text x="240" y="341" class="t t-xs t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">seg 6</text>
+<line x1="520" y1="206" x2="170" y2="306" class="ln s-enl" marker-end="url(#a08f-enl)" style="stroke-width:1.8"/>
+<text x="303" y="263" class="t t-xs t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">ACK 1461</text>
+<line x1="520" y1="250" x2="170" y2="350" class="ln s-enl" marker-end="url(#a08f-enl)" style="stroke-width:1.8"/>
+<text x="303" y="307" class="t t-xs t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">ACK 2921</text>
+<line x1="520" y1="338" x2="170" y2="438" class="ln s-enl" marker-end="url(#a08f-enl)" style="stroke-width:1.8"/>
+<text x="303" y="395" class="t t-xs t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">ACK 2921 (dup 1)</text>
+<text x="532" y="341" class="t t-xs t-mono k-apl" text-anchor="start">SACK 4381–5840</text>
+<line x1="520" y1="382" x2="170" y2="482" class="ln s-enl" marker-end="url(#a08f-enl)" style="stroke-width:1.8"/>
+<text x="303" y="439" class="t t-xs t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">ACK 2921 (dup 2)</text>
+<text x="532" y="385" class="t t-xs t-mono k-apl" text-anchor="start">SACK 4381–7300</text>
+<line x1="520" y1="426" x2="170" y2="526" class="ln s-enl" marker-end="url(#a08f-enl)" style="stroke-width:1.8"/>
+<text x="303" y="483" class="t t-xs t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">ACK 2921 (dup 3)</text>
+<text x="532" y="429" class="t t-xs t-mono k-apl" text-anchor="start">SACK 4381–8760</text>
+<line x1="164" y1="536" x2="176" y2="536" class="ln s-apl" style="stroke-width:2"/>
+<text x="158" y="540" class="t t-xs t-b k-apl" text-anchor="end">3.er dup: retransmite</text>
+<line x1="170" y1="536" x2="520" y2="636" class="ln s-tra ln-d" marker-end="url(#a08f-tra)" style="stroke-width:1.8"/>
+<text x="240" y="551" class="t t-xs t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">seg 3</text>
+<line x1="520" y1="636" x2="170" y2="736" class="ln s-enl" marker-end="url(#a08f-enl)" style="stroke-width:1.8"/>
+<text x="303" y="693" class="t t-xs t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">ACK 8761</text>
+<text x="532" y="640" class="t t-xs k-enl" text-anchor="start">ya tenía 4–6: confirma todo</text>
+<rect x="700" y="110" width="230" height="150" rx="6" class="caja"/>
+<text x="815" y="132" class="t t-s t-b" text-anchor="middle">Cómo lo ve el emisor</text>
+<text x="815" y="154" class="t t-xs" text-anchor="middle">ACK 2921 por cuarta vez:</text>
+<text x="815" y="169" class="t t-xs" text-anchor="middle">tres duplicados indican un hueco,</text>
+<text x="815" y="184" class="t t-xs" text-anchor="middle">no un simple desorden. Esperar</text>
+<text x="815" y="199" class="t t-xs" text-anchor="middle">al temporizador costaría al menos</text>
+<text x="815" y="214" class="t t-xs" text-anchor="middle">1 s (el mínimo del RFC 6298)</text>
+<text x="815" y="229" class="t t-xs" text-anchor="middle">con la línea casi parada.</text>
+<rect x="700" y="280" width="230" height="112" rx="6" class="caja"/>
+<text x="815" y="302" class="t t-s t-b" text-anchor="middle">Los rangos de SACK</text>
+<text x="815" y="324" class="t t-xs" text-anchor="middle">Aquí el borde derecho es el último</text>
+<text x="815" y="339" class="t t-xs" text-anchor="middle">byte recibido (5840). El RFC 2018</text>
+<text x="815" y="354" class="t t-xs" text-anchor="middle">lo escribe como el siguiente byte,</text>
+<text x="815" y="369" class="t t-xs" text-anchor="middle">5841, y Wireshark muestra ese valor.</text>
+</svg></div><figcaption><b>Tres acuses duplicados.</b> El emisor envía seis segmentos de 1.460 bytes y el 3 se pierde. Los segmentos 1 y 2 generan ACK 1461 y ACK 2921. Los segmentos 4, 5 y 6 llegan fuera de orden y cada uno provoca otro ACK 2921, con un bloque SACK que dice qué rangos sí se recibieron. Al tercer duplicado, el emisor retransmite el segmento 3 sin esperar su temporizador. Como el receptor guardó 4, 5 y 6, responde con el ACK 8761 que cubre todo.</figcaption></figure><div class="prose"><p>El acuse acumulativo tiene una debilidad: dice qué es lo último en orden, pero no qué llegó después del hueco. Con cinco segmentos recibidos tras la pérdida, el emisor no sabe si perdió uno o seis. La opción SACK (<a href="https://www.rfc-editor.org/rfc/rfc2018" target="_blank" rel="noopener">RFC 2018</a>), negociada en el SYN, la corrige: cada ACK lleva hasta cuatro bloques con los rangos de bytes recibidos fuera de orden (tres si comparte espacio con las marcas de tiempo). Con eso el emisor sabe exactamente <b>qué hueco</b> llenar y retransmite solo eso: la repetición selectiva del capítulo anterior, dentro de TCP. En el ejemplo de la figura, los SACK 4381–5840, 4381–7300 y 4381–8760 le dicen que solo falta el segmento 3 (el RFC escribe el borde derecho de cada bloque como el siguiente byte, 5841, 7301 y 8761, y así lo muestra Wireshark).</p><p>Queda un caso difícil: si se pierde el <b>último</b> segmento de una ráfaga, no hay segmentos posteriores que generen duplicados, y solo queda el temporizador. Para ese caso los sistemas modernos usan el sondeo de pérdida de cola (<i>tail loss probe</i>, TLP) y la detección por tiempo (<b>RACK</b>, <i>Recent ACKnowledgment</i>, acuse reciente), que juntos aparecen en el <a href="https://www.rfc-editor.org/rfc/rfc8985" target="_blank" rel="noopener">RFC 8985</a>: se retransmite al detectar que ya pasó demasiado tiempo desde que se envió algo más reciente que lo que falta.</p><p>Cuando TCP retransmite por duplicados, no solo reenvía: también <b>reduce su ritmo</b>, porque la pérdida suele significar congestión. Ese es el tema del capítulo siguiente.</p></div></section>
+<section><h2>Nagle, acuses retardados y por qué a veces se apagan</h2><div class="prose"><p>Un segmento tiene al menos 40 bytes de cabeceras de IP y TCP. Si la aplicación envía un byte (una tecla en una sesión remota), el paquete lleva 41 bytes de los cuales 40 son cabecera. En 1984 John Nagle notó el riesgo de inundar una red con esos <i>tinygrams</i> y propuso una regla simple (<a href="https://www.rfc-editor.org/rfc/rfc896" target="_blank" rel="noopener">RFC 896</a>): <b>si hay datos enviados sin confirmar, se retiene lo pequeño que llegue hasta que se confirme lo anterior o se junte un segmento completo.</b> El <b>algoritmo de Nagle</b> agrupa así muchas escrituras pequeñas en pocos segmentos, y se adapta solo: en una red lenta junta más, en una rápida casi no retiene.</p><p>Por el lado del receptor existe una optimización parecida: los <b>acuses retardados</b> (<i>delayed ACK</i>). En vez de confirmar cada segmento, el receptor espera hasta unos 200 ms (el <a href="https://www.rfc-editor.org/rfc/rfc1122" target="_blank" rel="noopener">RFC 1122</a> permite como máximo 500 ms) con la esperanza de poder acompañar el ACK con datos de respuesta, y confirma de inmediato cada segundo segmento completo.</p><p>Cada ahorro es razonable por separado. Juntos, tienen una mala interacción conocida. Una aplicación que hace <b>dos escrituras pequeñas seguidas</b> y luego espera una respuesta (por ejemplo, enviar primero la longitud y después el cuerpo de un mensaje) se ve así: la primera escritura sale de inmediato; la segunda queda retenida por Nagle, que espera el ACK de la primera; el receptor, por su parte, retiene ese ACK esperando datos que no vienen. Cada lado espera al otro hasta que vence el temporizador de acuse retardado: <b>cientos de milisegundos de latencia añadida</b> a un mensaje de unos pocos bytes (40 ms en Linux, hasta 200 ms en otros sistemas).</p></div><figure class="fig fig-flujo" id="08-diagrama-7"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:820px" role="img" aria-label="Nagle y acuse retardado, juntos, con el chat. El extremo A escribe dos veces seguidas: primero 2 bytes de longitud y luego 12 de texto. El primer segmento sale de inmediato, con número 1001. La segunda escritura queda retenida por el algoritmo de Nagle, porque hay un segmento sin confirmar. El servidor retiene el acuse esperando datos que acompañar, un acuse retardado. A los 40 ms vence su temporizador y envía ACK 1003. Al recibirlo, A envía el segundo segmento, de 12 bytes, y el servidor responde. El mensaje de 14 bytes se entrega 40 ms más tarde de lo necesario. Con TCP_NODELAY o una sola escritura no hay espera." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a08h-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a08h-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a08h-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a08h-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a08h-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">NAGLE Y ACUSE RETARDADO: CADA LADO ESPERA AL OTRO</text>
+<rect x="110" y="40" width="160" height="46" rx="6" class="d-casa"/><text x="190" y="60" class="t t-s t-b" text-anchor="middle">Extremo A</text><text x="190" y="75" class="t t-xs t-m" text-anchor="middle">con Nagle encendido</text>
+<rect x="490" y="40" width="160" height="46" rx="6" class="d-sis"/><text x="570" y="60" class="t t-s t-b" text-anchor="middle">Servidor del chat</text><text x="570" y="75" class="t t-xs t-m" text-anchor="middle">con acuse retardado</text>
+<line x1="190" y1="86" x2="190" y2="520" class="vida"/><line x1="570" y1="86" x2="570" y2="520" class="vida"/>
+<line x1="190" y1="120" x2="570" y2="150" class="ln s-tra" marker-end="url(#a08h-tra)" style="stroke-width:1.8"/>
+<text x="380" y="129" class="t t-s t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">① segmento de 2 bytes</text>
+<text x="380" y="152" class="t t-xs t-mono" text-anchor="middle">seq = 1001 · la longitud</text>
+<line x1="570" y1="300" x2="190" y2="330" class="ln s-enl" marker-end="url(#a08h-enl)" style="stroke-width:1.8"/>
+<text x="380" y="309" class="t t-s t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">② ACK</text>
+<text x="380" y="332" class="t t-xs t-mono" text-anchor="middle">ack = 1003 · tras 40 ms</text>
+<line x1="190" y1="352" x2="570" y2="382" class="ln s-tra" marker-end="url(#a08h-tra)" style="stroke-width:1.8"/>
+<text x="380" y="361" class="t t-s t-b k-tra" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">③ segmento de 12 bytes</text>
+<text x="380" y="384" class="t t-xs t-mono" text-anchor="middle">seq = 1003 · el texto retenido</text>
+<line x1="570" y1="414" x2="190" y2="444" class="ln s-enl" marker-end="url(#a08h-enl)" style="stroke-width:1.8"/>
+<text x="380" y="423" class="t t-s t-b k-enl" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round">④ respuesta: 37 bytes + ACK</text>
+<text x="380" y="446" class="t t-xs t-mono" text-anchor="middle">seq = 5001 · ack = 1015</text>
+<text x="30" y="124" class="t t-xs t-mono t-m" text-anchor="start">0 ms</text>
+<text x="30" y="304" class="t t-xs t-mono t-m" text-anchor="start">50 ms</text>
+<text x="30" y="356" class="t t-xs t-mono t-m" text-anchor="start">60 ms</text>
+<text x="30" y="418" class="t t-xs t-mono t-m" text-anchor="start">70 ms</text>
+<text x="170" y="180" class="t t-xs t-b k-apl" text-anchor="end">escritura 2: 12 bytes</text>
+<text x="170" y="195" class="t t-xs t-m" text-anchor="end">Nagle la retiene: hay</text>
+<text x="170" y="210" class="t t-xs t-m" text-anchor="end">un segmento sin ACK</text>
+<rect x="562" y="150" width="16" height="150" rx="6" class="c-fis"/>
+<text x="590" y="170" class="t t-xs t-m" text-anchor="start">recibe 2 bytes y retiene</text>
+<text x="590" y="185" class="t t-xs t-m" text-anchor="start">el ACK, esperando datos</text>
+<text x="590" y="200" class="t t-xs t-m" text-anchor="start">de respuesta que acompañar</text>
+<text x="590" y="240" class="t t-s t-b k-fis" text-anchor="start">40 ms</text>
+<text x="590" y="256" class="t t-xs t-m" text-anchor="start">vence el temporizador</text>
+<text x="590" y="270" class="t t-xs t-m" text-anchor="start">de acuse retardado</text>
+<rect x="780" y="120" width="8" height="326" rx="3" class="c-tra"/>
+<text x="800" y="260" class="t t-s t-b" text-anchor="start">Un mensaje de</text>
+<text x="800" y="276" class="t t-s t-b" text-anchor="start">14 bytes llega</text>
+<text x="800" y="296" class="t t-xs t-m" text-anchor="start">40 ms tarde, sin</text>
+<text x="800" y="310" class="t t-xs t-m" text-anchor="start">que la red tenga</text>
+<text x="800" y="324" class="t t-xs t-m" text-anchor="start">ningún problema</text>
+<rect x="40" y="470" width="880" height="76" rx="6" class="caja"/>
+<text x="480" y="492" class="t t-s t-b" text-anchor="middle">Cómo se evita</text>
+<text x="480" y="512" class="t t-xs" text-anchor="middle">Con TCP_NODELAY (sin Nagle) el segmento ③ sale en cuanto la aplicación escribe, sin esperar el ACK.</text>
+<text x="480" y="528" class="t t-xs" text-anchor="middle">Mejor aún: una sola escritura con longitud y texto, como el chat v3: un solo segmento de 14 bytes y nada que retener.</text>
+</svg></div><figcaption><b>Nagle y acuse retardado, juntos.</b> El extremo A escribe dos veces seguidas: ① sus 2 bytes de longitud, que salen de inmediato, y luego sus 12 bytes de texto, que Nagle retiene porque hay un segmento sin confirmar. El servidor, por su parte, retiene el acuse esperando datos con los que acompañarlo. ② A los 40 ms vence su temporizador y envía el ACK; ③ solo entonces sale el segundo segmento, y ④ el servidor responde. El mensaje de 14 bytes llegó 40 ms más tarde de lo necesario, sin que la red tuviera ningún problema.</figcaption></figure><div class="prose"><p>La salida habitual es apagar Nagle con la opción <code>TCP_NODELAY</code> en el <i>socket</i>: los datos salen en cuanto la aplicación los entrega. Conviene en tráfico interactivo y de baja latencia: chats, SSH, juegos, protocolos de petición y respuesta pequeñas. Conviene dejarlo encendido en transferencias grandes, donde ya llenan los segmentos. La mejor solución de fondo es otra: <b>escribir cada mensaje con una sola llamada</b>, de modo que ni Nagle ni el acuse retardado intervengan. El chat de la sección siguiente hace las dos cosas.</p></div></section>
+<section><h2>El chat, versión 3: de vuelta a TCP y por qué casi nadie reescribe la confiabilidad</h2><div class="prose"><p>La versión 2 del chat reconstruyó a mano sobre UDP lo que TCP ofrece. La versión 3 vuelve a TCP, el puerto 5050 de la versión 1, pero con una diferencia que viene de lo que aprendiste en este capítulo: <b>TCP es un flujo de bytes, no de mensajes</b>. La versión 1 se arreglaba con un salto de línea, y por eso no podía llevar un texto con saltos de línea. La versión 3 usa el método más común para enmarcar mensajes en un flujo: poner <b>delante de cada mensaje su longitud</b>, en 2 bytes en orden <i>big-endian</i> (hasta 65.535 bytes por mensaje). El receptor lee primero 2 bytes, decodifica la longitud, y lee exactamente esa cantidad.</p><p>El detalle fino es que <code>recv(n)</code> puede devolver <b>menos</b> de n bytes (un segmento llegó partido) o, si se piden muchos, bytes de dos mensajes juntos. Por eso el código lee con una función auxiliar, <code>leer_exacto</code>, que repite <code>recv</code> hasta juntar los n bytes. El emisor, a su vez, envía longitud y cuerpo <b>en una sola llamada</b> <code>sendall</code>, y el <i>socket</i> tiene <code>TCP_NODELAY</code>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Chat, versión 3: de vuelta a TCP (puerto 5050). Cada mensaje lleva delante su longitud en 2 bytes (big-endian)."""</span>
+<span class="ln">import socket</span>
+<span class="ln">import struct</span>
+<span class="ln">import threading</span>
+<span class="ln"></span>
+<span class="ln">PUERTO = 5050</span>
+<span class="ln">clientes = {}                      # socket -&gt; "ip:puerto"</span>
+<span class="ln">cerrojo = threading.Lock()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def leer_exacto(sock, n):</span>
+<span class="ln">    """TCP es un flujo de bytes: recv puede devolver menos de lo pedido, así que se repite hasta juntar n."""</span>
+<span class="ln">    trozos = b""</span>
+<span class="ln">    while len(trozos) &lt; n:</span>
+<span class="ln">        parte = sock.recv(n - len(trozos))</span>
+<span class="ln">        if not parte:</span>
+<span class="ln">            raise ConnectionError("el otro extremo cerró")</span>
+<span class="ln">        trozos += parte</span>
+<span class="ln">    return trozos</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def leer_mensaje(sock):</span>
+<span class="ln">    (largo,) = struct.unpack("&gt;H", leer_exacto(sock, 2))</span>
+<span class="ln">    return leer_exacto(sock, largo).decode("utf-8")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def enviar_mensaje(sock, texto):</span>
+<span class="ln">    datos = texto.encode("utf-8")</span>
+<span class="ln">    sock.sendall(struct.pack("&gt;H", len(datos)) + datos)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def atender(sock, nombre):</span>
+<span class="ln">    try:</span>
+<span class="ln">        while True:</span>
+<span class="ln">            texto = leer_mensaje(sock)</span>
+<span class="ln">            linea = f"[{nombre}] {texto}"</span>
+<span class="ln">            print(linea, flush=True)</span>
+<span class="ln">            with cerrojo:</span>
+<span class="ln">                for c in list(clientes):</span>
+<span class="ln">                    try:</span>
+<span class="ln">                        enviar_mensaje(c, linea)</span>
+<span class="ln">                    except OSError:</span>
+<span class="ln">                        pass</span>
+<span class="ln">    except (ConnectionError, OSError):</span>
+<span class="ln">        pass</span>
+<span class="ln">    finally:</span>
+<span class="ln">        with cerrojo:</span>
+<span class="ln">            clientes.pop(sock, None)</span>
+<span class="ln">        sock.close()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def main():</span>
+<span class="ln">    escucha = socket.socket(socket.AF_INET, socket.SOCK_STREAM)</span>
+<span class="ln">    escucha.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)</span>
+<span class="ln">    escucha.bind(("127.0.0.1", PUERTO))</span>
+<span class="ln">    escucha.listen()</span>
+<span class="ln">    print(f"Servidor TCP en 127.0.0.1:{PUERTO}", flush=True)</span>
+<span class="ln">    while True:</span>
+<span class="ln">        sock, (ip, puerto) = escucha.accept()</span>
+<span class="ln">        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)   # no juntar mensajes cortos (algoritmo de Nagle)</span>
+<span class="ln">        with cerrojo:</span>
+<span class="ln">            clientes[sock] = f"{ip}:{puerto}"</span>
+<span class="ln">        threading.Thread(target=atender, args=(sock, f"{ip}:{puerto}"), daemon=True).start()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    main()</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 67 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El cliente reutiliza las funciones de enmarcado del servidor y lee de la entrada estándar, igual que el de la versión 2:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""Cliente del chat, versión 3: TCP 5050, mensajes con su longitud en 2 bytes."""</span>
+<span class="ln">import socket</span>
+<span class="ln">import struct</span>
+<span class="ln">import sys</span>
+<span class="ln">import threading</span>
+<span class="ln">import time</span>
+<span class="ln"></span>
+<span class="ln">from chat_v3_servidor import enviar_mensaje, leer_mensaje</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def escuchar(sock):</span>
+<span class="ln">    try:</span>
+<span class="ln">        while True:</span>
+<span class="ln">            print(leer_mensaje(sock), flush=True)</span>
+<span class="ln">    except (ConnectionError, OSError):</span>
+<span class="ln">        pass</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def main():</span>
+<span class="ln">    servidor = sys.argv[1] if len(sys.argv) &gt; 1 else "127.0.0.1"</span>
+<span class="ln">    sock = socket.create_connection((servidor, 5050))</span>
+<span class="ln">    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)</span>
+<span class="ln">    threading.Thread(target=escuchar, args=(sock,), daemon=True).start()</span>
+<span class="ln">    for linea in sys.stdin:</span>
+<span class="ln">        enviar_mensaje(sock, linea.rstrip("\n"))</span>
+<span class="ln">    time.sleep(1.5)                # deja llegar lo que el servidor reenvía</span>
+<span class="ln">    sock.close()</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    main()</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 31 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Para ver que TCP no respeta los límites de los mensajes, basta una prueba: enviar dos mensajes en una sola llamada. El servidor los ve como un flujo continuo y los separa con la longitud. Como reenvía cada respuesta con su propio <code>sendall</code>, a veces llegan en dos lecturas; con la pausa de 0,3 s suele llegar pegada (el puerto cambia en cada ejecución):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import socket, struct, time</span>
+<span class="ln">s = socket.create_connection(("127.0.0.1", 5050))</span>
+<span class="ln">m = lambda t: struct.pack("&gt;H", len(t)) + t.encode()</span>
+<span class="ln">s.sendall(m("uno") + m("dos"))          # dos mensajes, un solo envío</span>
+<span class="ln">time.sleep(0.3)                         # deja llegar las dos respuestas</span>
+<span class="ln">print(s.recv(100))</span>
+<span class="ln"># b'\x00\x15[127.0.0.1:50308] uno\x00\x15[127.0.0.1:50308] dos'</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Comparada con la versión 2, la 3 es más corta, y es <b>mejor</b> en todo lo que importa: el temporizador se ajusta solo, la ventana crece y se encoge según la red (capítulo siguiente), hay detección de caída del otro extremo, y el núcleo (<i>kernel</i>) de cada sistema operativo tiene la implementación más probada del mundo. Por eso casi nadie reescribe la confiabilidad: una implementación propia repite errores que TCP corrigió hace décadas, y además tiene que convencer a los cortafuegos y a los <b><i>middleboxes</b></i> (cajas intermedias, como NAT y otros equipos que miran o modifican el tráfico) de que su tráfico es legítimo. Quienes lo hacen, como QUIC (capítulo <a href="10-quic-y-http-por-debajo.html">QUIC y HTTP por debajo</a>), tienen razones de peso: evitar el bloqueo de un flujo por la pérdida de otro, y poder evolucionar sin esperar a que cambie el núcleo de cada sistema.</p><p>Al servidor de la versión 3 le queda un problema que TCP no resuelve (y que recuerda al capítulo <a href="01-un-chat-con-un-socket.html">Un chat con un socket</a>): un cliente lento, que no lee lo que se le envía, llena su ventana, bloquea el <code>sendall</code> y detiene el envío a todos los demás, porque el reenvío es secuencial. Los servidores de verdad usan colas por cliente y <code>select</code> o <code>epoll</code>, como en <a href="https://aaramirez.github.io/backend/temario.html" target="_blank" rel="noopener">Backend y APIs</a>.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira los estados de TCP de tu propio chat</h3></div><p>Vas a correr el servidor del chat versión 3 y un cliente, y a mirar el estado de la conexión con las herramientas de tu sistema: <code>netstat</code> en Windows y macOS, y <code>ss</code> en Linux. Guarda el servidor y el cliente de la sección anterior como <code>chat_v3_servidor.py</code> y <code>chat_v3_cliente.py</code> en <code>redes/chat</code>. Necesitas tres terminales, todas en esa carpeta y con el entorno virtual activado; en la primera, el servidor.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python chat_v3_servidor.py</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la segunda terminal, el cliente (escribe <code>hola</code> y pulsa Intro; déjalo abierto):</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python chat_v3_cliente.py</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En la tercera terminal, mira las conexiones:</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>netstat -an | Select-String 5050</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>netstat -an -p tcp | grep 5050</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ss -tan | grep 5050</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Con el cliente abierto, corre el comando de la tercera terminal. Verás una línea en <code>LISTEN</code> (<code>LISTENING</code> en Windows) y dos en <code>ESTABLISHED</code>, una vista desde cada extremo.</span></li><li><span>Cierra el cliente (Ctrl+Z y Intro en Windows, Ctrl+D en macOS y Linux) y espera a que el cliente termine, que tarda un par de segundos. Vuelve a correr el comando de la tercera terminal.</span></li><li><span>En Linux, repite el paso 1 con <code>ss -ti dst 127.0.0.1:5050</code> para ver <code>rto</code>, <code>rtt</code> y <code>cwnd</code> de la conexión.</span></li></ol><p><b>Qué observar:</b> después de cerrar el cliente, la conexión queda en <code>TIME_WAIT</code> del lado de quien cerró primero (el cliente, con su puerto alto, y el puerto 5050 como remoto), y desaparece sola: el RFC propone 2·MSL (4 minutos), pero en la práctica son 60 s en Linux y 2 minutos en Windows. El servidor no queda en <code>TIME_WAIT</code>: cerró de segundo. En la salida de <code>ss -ti</code>, en una red local <code>rto</code> vale 200 ms (el mínimo de Linux, no el segundo del RFC), <code>rtt</code> es una fracción de milisegundo y <code>cwnd</code> empieza en 10 segmentos.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar de la región tenía un agente en los equipos de los clientes que enviaba pequeñas notificaciones de estado a un servidor central. Cada notificación se enviaba en dos escrituras, una con la cabecera y otra con el cuerpo, y el servidor respondía con una confirmación corta. En el laboratorio todo era instantáneo; en producción, cada notificación tardaba cerca de 40 ms más de lo esperado, y miles de equipos sumaban un retraso notable en los reportes. La causa no estaba en la red sino en la interacción entre el algoritmo de Nagle del agente y el acuse retardado del servidor: la segunda escritura esperaba el ACK de la primera, y el servidor retenía ese ACK. La corrección fueron dos líneas: juntar cabecera y cuerpo en un solo envío y activar <code>TCP_NODELAY</code>. Los 40 ms desaparecieron.</p></div><div class="ml"><b>En la práctica</b><p><b>Mira la conexión, no solo la aplicación.</b> Cuando algo «es lento» sobre TCP, el estado de la conexión suele decirlo: en Linux, <code>ss -ti</code> muestra el RTT medido, el RTO, el <code>cwnd</code> y las retransmisiones; en Wireshark, el análisis de secuencia marca retransmisiones y acuses duplicados; y los contadores de estados (<code>ss -s</code>, <code>netstat -s</code>) cuentan cuántas conexiones están en <code>TIME_WAIT</code> o en <code>CLOSE_WAIT</code>. Muchos <code>CLOSE_WAIT</code> apuntan a un programa que no cierra sus <i>sockets</i>; muchos retransmitidos, a una ruta con pérdidas; un RTO enorme, a una red con RTT muy variable. Y si un protocolo de petición y respuesta tiene saltos de decenas de milisegundos sin motivo, sospecha de Nagle y del acuse retardado antes de culpar a la red.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>El temporizador de retransmisión se ajusta a la red midiendo el RTT y su variación, no con un valor fijo: <code>RTO = SRTT + 4·RTTVAR</code>. Alrededor de esa idea, TCP numera <b>bytes</b> (no mensajes), confirma de forma acumulativa, abre con tres segmentos que cuestan un RTT, cierra con un FIN por sentido y un TIME_WAIT de 2·MSL, y usa la ventana del receptor para no ahogarlo. Tres acuses duplicados, con SACK, retransmiten sin esperar al temporizador. Y como TCP es un flujo de bytes, cada aplicación debe marcar sus propios mensajes, y a veces desactivar los ahorros de Nagle.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>Un segmento TCP con número de secuencia 2.921 lleva 1.460 bytes de datos. ¿Qué acuse genera el receptor si llega en orden?</summary><p>ACK 4381: el próximo byte que espera es el 2.921 + 1.460 = 4.381.</p></details><details><summary>¿Por qué el SYN+ACK del servidor lleva acuse 1001 si el SYN del cliente tenía número de secuencia 1000?</summary><p>Porque un SYN consume un número de secuencia aunque no lleve datos. El acuse es «el próximo byte que espero», y el próximo es el 1001.</p></details><details><summary>Con RTT de 20 ms, ¿qué rendimiento máximo da una ventana de 65.535 bytes y cómo se supera?</summary><p>65.535 × 8 / 0,020 ≈ 26,2 Mbps. Se supera con la opción de escala de ventana, que multiplica el campo de 16 bits por una potencia de 2 negociada en el SYN.</p></details><details><summary>Dada la primera muestra de RTT de 100 ms y una segunda de 120 ms, ¿cuánto valen SRTT, RTTVAR y RTO?</summary><p>Primero RTTVAR = ¾·50 + ¼·|100 − 120| = 42,5 ms; luego SRTT = ⅞·100 + ⅛·120 = 102,5 ms; RTO = 102,5 + 4·42,5 = 272,5 ms (sin aplicar el mínimo de 1 s).</p></details><details><summary>¿Por qué un solo acuse duplicado no dispara la retransmisión rápida?</summary><p>Porque los paquetes pueden llegar desordenados sin haberse perdido, y un solo duplicado es consistente con eso. Con tres, es mucho más probable que un segmento se haya perdido.</p></details><details><summary>¿Por qué el chat v3 envía la longitud y el mensaje en una sola llamada y activa <code>TCP_NODELAY</code>?</summary><p>Para evitar la interacción entre el algoritmo de Nagle y el acuse retardado, que retendría la segunda escritura hasta unas decenas de milisegundos.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>Con las cookies de SYN el servidor no guarda estado: ¿qué opciones del SYN original (MSS, escala de ventana, SACK) corren el riesgo de perderse y cómo las conservan algunos sistemas?<small>Pista: busca «SYN cookies TCP options timestamp encoding».</small></li><li>¿Qué es TCP Fast Open y por qué casi no se usa en Internet?<small>Pista: busca «TCP Fast Open <a href="https://www.rfc-editor.org/rfc/rfc7413" target="_blank" rel="noopener">RFC 7413</a> middleboxes».</small></li><li>¿Qué es Multipath TCP y para qué lo usan los teléfonos?<small>Pista: busca «Multipath TCP <a href="https://www.rfc-editor.org/rfc/rfc8684" target="_blank" rel="noopener">RFC 8684</a>».</small></li><li>¿Qué es el ataque de reinicio con RST y por qué importa la ventana del número de secuencia?<small>Pista: busca «TCP reset attack blind in-window <a href="https://www.rfc-editor.org/rfc/rfc5961" target="_blank" rel="noopener">RFC 5961</a>».</small></li><li>¿Cómo decide RACK cuánto esperar antes de declarar perdido un segmento, y qué es su ventana de reordenamiento?<small>Pista: busca «RACK-TLP <a href="https://www.rfc-editor.org/rfc/rfc8985" target="_blank" rel="noopener">RFC 8985</a> reordering window».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc9293" target="_blank" rel="noopener">RFC 9293: Transmission Control Protocol <small>la especificación vigente de TCP, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc6298" target="_blank" rel="noopener">RFC 6298: Computing TCP's Retransmission Timer <small>el algoritmo de Jacobson y Karels, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc2018" target="_blank" rel="noopener">RFC 2018: TCP Selective Acknowledgment Options <small>SACK, en inglés</small></a><a class="vid" href="https://ee.lbl.gov/papers/congavoid.pdf" target="_blank" rel="noopener">Congestion Avoidance and Control <small>el artículo de Van Jacobson de 1988, en inglés</small></a><a class="vid" href="https://book.systemsapproach.org/e2e/tcp.html" target="_blank" rel="noopener">Computer Networks: A Systems Approach, «Reliable Byte Stream (TCP)» <small>Peterson y Davie, libro libre, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="08-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const SIG={
+  CLOSED:['ce','Sin conexión.'],
+  LISTEN:['ap','Esperando un SYN: es el estado del servidor tras listen().'],
+  SYN_SENT:['ap','Envió SYN y espera el SYN+ACK.'],
+  SYN_RCVD:['ap','Recibió SYN, respondió SYN+ACK y espera el ACK final.'],
+  ESTABLISHED:['es','Conexión abierta: aquí viajan los datos.'],
+  FIN_WAIT_1:['ca','Cerró su lado, envió FIN y espera su ACK.'],
+  FIN_WAIT_2:['ca','Su FIN fue confirmado; espera el FIN del otro lado (medio cierre).'],
+  CLOSING:['ca','Los dos cerraron a la vez: espera el ACK de su FIN.'],
+  TIME_WAIT:['ca','Cerró bien; espera 2·MSL por si el último ACK se perdió.'],
+  CLOSE_WAIT:['cp','Recibió el FIN del otro lado y espera a que su aplicación llame a close().'],
+  LAST_ACK:['cp','Envió su FIN y espera el último ACK.']
+};
+let E,C,reg;
+function nuevo(){E={A:{n:'A',st:'CLOSED',ult:null},B:{n:'B',st:'CLOSED',ult:null}};C={AB:[],BA:[]};reg=[];}
+function otro(n){return n==='A'?'B':'A';}
+function log(m){reg.unshift(m);if(reg.length>40)reg.pop();}
+function cambia(e,st,why){log(e.n+': '+e.st+' → '+st+(why?' ('+why+')':''));e.st=st;}
+function envia(e,fl){const c=C[e.n+otro(e.n)];c.push(fl);if(fl==='SYN'||fl==='SYN+ACK'||fl==='FIN')e.ult=fl;log(e.n+' envía '+fl);}
+function app(e,ev){
+  const s=e.st;
+  if(ev==='listen'){if(s==='CLOSED')cambia(e,'LISTEN','listen()');else log(e.n+': listen() no tiene efecto en '+s);}
+  else if(ev==='connect'){if(s==='CLOSED'||s==='LISTEN'){envia(e,'SYN');cambia(e,'SYN_SENT','connect()');}else log(e.n+': connect() no tiene efecto en '+s);}
+  else if(ev==='close'){
+    if(s==='ESTABLISHED'||s==='SYN_RCVD'){envia(e,'FIN');cambia(e,'FIN_WAIT_1','close()');}
+    else if(s==='CLOSE_WAIT'){envia(e,'FIN');cambia(e,'LAST_ACK','close()');}
+    else if(s==='LISTEN'||s==='SYN_SENT')cambia(e,'CLOSED','close() sin conexión');
+    else log(e.n+': close() no tiene efecto en '+s);
+  }
+  else if(ev==='rto'){
+    if(['SYN_SENT','SYN_RCVD','FIN_WAIT_1','CLOSING','LAST_ACK'].includes(s)&&e.ult){log(e.n+': vence el temporizador, retransmite '+e.ult);envia(e,e.ult);}
+    else log(e.n+': no hay nada pendiente de confirmar en '+s);
+  }
+  else if(ev==='msl'){if(s==='TIME_WAIT')cambia(e,'CLOSED','pasan 2·MSL');else log(e.n+': solo TIME_WAIT espera 2·MSL');}
+}
+function recibe(e,fl){
+  const s=e.st;log(e.n+' recibe '+fl);
+  if(fl==='RST'){if(s!=='CLOSED'&&s!=='LISTEN')cambia(e,'CLOSED','RST: conexión abortada');return;}
+  if(s==='CLOSED'){envia(e,'RST');log(e.n+': no hay conexión, responde RST');return;}
+  if(fl==='SYN'){
+    if(s==='LISTEN'){envia(e,'SYN+ACK');cambia(e,'SYN_RCVD','SYN');}
+    else if(s==='SYN_SENT'){envia(e,'SYN+ACK');cambia(e,'SYN_RCVD','apertura simultánea');}
+    else if(s==='SYN_RCVD'){envia(e,'SYN+ACK');log(e.n+': SYN repetido, vuelve a contestar');}
+    else log(e.n+': SYN repetido, se ignora');
+  }else if(fl==='SYN+ACK'){
+    if(s==='SYN_SENT'){envia(e,'ACK');cambia(e,'ESTABLISHED','SYN+ACK');}
+    else if(s==='SYN_RCVD')cambia(e,'ESTABLISHED','SYN+ACK de la apertura simultánea');
+    else if(s==='ESTABLISHED'){envia(e,'ACK');log(e.n+': SYN+ACK repetido, vuelve a confirmar');}
+    else log(e.n+': SYN+ACK sin efecto');
+  }else if(fl==='ACK'){
+    if(s==='SYN_RCVD')cambia(e,'ESTABLISHED','ACK');
+    else if(s==='FIN_WAIT_1')cambia(e,'FIN_WAIT_2','ACK de mi FIN');
+    else if(s==='CLOSING')cambia(e,'TIME_WAIT','ACK de mi FIN');
+    else if(s==='LAST_ACK')cambia(e,'CLOSED','ACK de mi FIN');
+    else log(e.n+': ACK sin efecto en '+s);
+  }else if(fl==='FIN'){
+    if(s==='ESTABLISHED'){envia(e,'ACK');cambia(e,'CLOSE_WAIT','FIN');}
+    else if(s==='FIN_WAIT_1'){envia(e,'ACK');cambia(e,'CLOSING','FIN antes de recibir el ACK de mi FIN');}
+    else if(s==='FIN_WAIT_2'){envia(e,'ACK');cambia(e,'TIME_WAIT','FIN');}
+    else if(s==='TIME_WAIT'||s==='CLOSE_WAIT'||s==='LAST_ACK'||s==='CLOSING'){envia(e,'ACK');log(e.n+': FIN repetido, vuelve a confirmar');}
+    else log(e.n+': FIN sin efecto en '+s);
+  }
+}
+function evento(ev){
+  const [q,acc]=ev.split(':');
+  if(q==='AB'||q==='BA'){
+    const cola=C[q];if(!cola.length){log('No hay segmentos en ese sentido.');return;}
+    const fl=cola.shift();
+    if(acc==='pierde'){log('✕ se pierde '+fl+' ('+q[0]+' → '+q[1]+')');}
+    else recibe(E[q[1]],fl);
+  }else app(E[q],acc);
+}
+function clase(f){return f==='SYN'||f==='SYN+ACK'?'syn':f==='ACK'?'ack':f==='FIN'?'fin':'rst';}
+function pintar(){
+  ['A','B'].forEach(n=>{const e=E[n],el=$('#r8a-e'+n.toLowerCase());el.textContent=e.st;el.className='r8a-est '+SIG[e.st][0];});
+  $('#r8a-ab-l').innerHTML=C.AB.map(f=>'<span class="r8a-seg '+clase(f)+'">'+f+'</span>').join('')||'<small style="color:var(--muted)">vacío</small>';
+  $('#r8a-ba-l').innerHTML=C.BA.map(f=>'<span class="r8a-seg '+clase(f)+'">'+f+'</span>').join('')||'<small style="color:var(--muted)">vacío</small>';
+  $('#r8a-reg').innerHTML=reg.length?reg.map(x=>'<div>'+x+'</div>').join(''):'<div>Elige un escenario o toca los botones.</div>';
+  const a=E.A.st,b=E.B.st;
+  let m='<b>A: '+a+'</b>. '+SIG[a][1]+' <b>B: '+b+'</b>. '+SIG[b][1]+' ';
+  if(a==='ESTABLISHED'&&b==='ESTABLISHED')m+='Los dos extremos tienen la conexión abierta.';
+  else if((a==='ESTABLISHED'&&['CLOSED','LISTEN','SYN_SENT'].includes(b))||(b==='ESTABLISHED'&&['CLOSED','LISTEN','SYN_SENT'].includes(a)))m+='Un extremo cree que la conexión existe y el otro no: es una conexión a medias, y el próximo segmento recibirá un RST.';
+  else if(a==='SYN_RCVD'&&b==='ESTABLISHED'||b==='SYN_RCVD'&&a==='ESTABLISHED')m+='Falta el último ACK del saludo: si se perdió, quien espera lo reclamará con su temporizador.';
+  else if(a==='TIME_WAIT'||b==='TIME_WAIT')m+='Quien cierra primero se queda en TIME_WAIT; con «pasan 2·MSL» la conexión desaparece.';
+  $('#r8a-out').innerHTML='<span>'+m+'</span>';
+}
+const ESC={
+  apertura:['B:listen','A:connect','AB:entrega','BA:entrega','AB:entrega'],
+  perdida:['B:listen','A:connect','AB:entrega','BA:pierde'],
+  rechazo:['A:connect','AB:entrega','BA:entrega'],
+  simabrir:['A:connect','B:connect','AB:entrega','BA:entrega','BA:entrega','AB:entrega'],
+  cierre:['B:listen','A:connect','AB:entrega','BA:entrega','AB:entrega','A:close','AB:entrega','BA:entrega','B:close','BA:entrega','AB:entrega'],
+  simcerrar:['B:listen','A:connect','AB:entrega','BA:entrega','AB:entrega','A:close','B:close','AB:entrega','BA:entrega','AB:entrega','BA:entrega']
+};
+raiz.querySelectorAll('[data-esc]').forEach(b=>b.addEventListener('click',()=>{
+  nuevo();const k=b.dataset.esc;(ESC[k]||[]).forEach(evento);pintar();
+}));
+raiz.querySelectorAll('[data-ev]').forEach(b=>b.addEventListener('click',()=>{evento(b.dataset.ev);pintar();}));
+nuevo();pintar();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="08-lab-2"]');
+const $=s=>raiz.querySelector(s);
+let semilla=11;
+function nf(x,d){return x.toFixed(d).replace('.',',');}
+function prng(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function leer(){return $('#r8b-txt').value.split(/[;,\s]+/).map(x=>parseFloat(x.replace(',','.'))).filter(x=>isFinite(x)&&x>0).slice(0,60);}
+function generar(){
+  const r=prng(semilla),base=+$('#r8b-base').value,ru=+$('#r8b-ruido').value/100,n=+$('#r8b-n').value,pico=+$('#r8b-pico').value;
+  const a=[];for(let i=0;i<n;i++){let v=base*(1+ru*(2*r()-1));if(i===11)v+=pico;a.push(Math.round(v));}
+  $('#r8b-txt').value=a.join(', ');
+}
+function estimar(m,minimo){
+  let srtt=null,rv=null,rtoPrev=null;const f=[];
+  m.forEach((R,i)=>{
+    let pre=false;
+    if(srtt===null){srtt=R;rv=R/2;}
+    else{if(rtoPrev!==null&&R>rtoPrev)pre=true;rv=0.75*rv+0.25*Math.abs(srtt-R);srtt=0.875*srtt+0.125*R;}
+    const bruto=srtt+4*rv,rto=minimo?Math.max(1000,bruto):bruto;
+    f.push({i:i+1,R,srtt,rv,bruto,rto,pre});rtoPrev=rto;
+  });
+  return f;
+}
+function dibujar(f){
+  const W=900,H=320,gx=60,gy=20,gw=800,gh=250;
+  let ymax=Math.max(...f.map(x=>Math.max(x.R,x.rto)))*1.1;
+  const paso=ymax>2000?500:ymax>800?200:ymax>400?100:ymax>160?50:20;
+  ymax=Math.ceil(ymax/paso)*paso;
+  const X=i=>gx+20+(f.length>1?i*(gw-40)/(f.length-1):0),Y=v=>gy+gh-v/ymax*gh;
+  let s='<line x1="'+gx+'" y1="'+(gy+gh)+'" x2="'+(gx+gw)+'" y2="'+(gy+gh)+'" stroke="var(--muted)"/><line x1="'+gx+'" y1="'+gy+'" x2="'+gx+'" y2="'+(gy+gh)+'" stroke="var(--muted)"/>';
+  for(let v=0;v<=ymax;v+=paso){s+='<text x="'+(gx-6)+'" y="'+(Y(v)+4)+'" text-anchor="end" font-size="10" fill="var(--muted)">'+v+'</text>';if(v)s+='<line x1="'+gx+'" y1="'+Y(v)+'" x2="'+(gx+gw)+'" y2="'+Y(v)+'" stroke="var(--line)" stroke-dasharray="3 5"/>';}
+  s+='<text x="14" y="'+(gy+gh/2)+'" font-size="10" fill="var(--muted)" transform="rotate(-90 14 '+(gy+gh/2)+')" text-anchor="middle">ms</text>';
+  const poly=(k,col,extra,w)=>'<polyline fill="none" stroke="'+col+'" stroke-width="'+w+'" '+extra+' points="'+f.map((x,i)=>X(i)+','+Y(x[k])).join(' ')+'"/>';
+  s+=poly('R','var(--c-fis)','stroke-dasharray="5 4"',1.8)+poly('srtt','var(--c-tra)','',2.6)+poly('rto','var(--c-apl)','',2.6);
+  f.forEach((x,i)=>{
+    s+='<circle cx="'+X(i)+'" cy="'+Y(x.R)+'" r="4" fill="'+(x.pre?'var(--c-apl)':'var(--c-fis-s)')+'" stroke="var(--c-fis)" stroke-width="1.6"/>';
+    if(f.length<=12||i%Math.ceil(f.length/12)===0)s+='<text x="'+X(i)+'" y="'+(gy+gh+16)+'" text-anchor="middle" font-size="10" fill="var(--muted)">'+(i+1)+'</text>';
+  });
+  s+='<text x="'+(gx+gw/2)+'" y="'+(H-6)+'" text-anchor="middle" font-size="10" fill="var(--muted)">número de la muestra</text>';
+  $('#r8b-svg').setAttribute('viewBox','0 0 '+W+' '+H);$('#r8b-svg').innerHTML=s;
+}
+function calc(){
+  $('#r8b-base-o').textContent=$('#r8b-base').value+' ms';
+  $('#r8b-ruido-o').textContent='± '+$('#r8b-ruido').value+' %';
+  $('#r8b-n-o').textContent=$('#r8b-n').value;
+  $('#r8b-pico-o').textContent='+ '+$('#r8b-pico').value+' ms';
+  const m=leer(),minimo=$('#r8b-min').checked;
+  if(!m.length){$('#r8b-out').innerHTML='<span>Escribe al menos una muestra mayor que cero.</span>';return;}
+  const f=estimar(m,minimo);dibujar(f);
+  $('#r8b-filas').innerHTML=f.map(x=>'<tr'+(x.pre?' class="pre"':'')+'><td>'+x.i+'</td><td>'+nf(x.R,0)+'</td><td>'+nf(x.srtt,2)+'</td><td>'+nf(x.rv,2)+'</td><td>'+nf(x.bruto,1)+'</td><td>'+nf(x.rto,1)+'</td></tr>').join('');
+  const u=f[f.length-1],pre=f.filter(x=>x.pre).length;
+  const media=m.reduce((a,b)=>a+b,0)/m.length,mx=Math.max(...m);
+  let t='Tras '+f.length+' muestras: SRTT = <b>'+nf(u.srtt,2)+' ms</b>, RTTVAR = <b>'+nf(u.rv,2)+' ms</b> y RTO = <b>'+nf(u.rto,1)+' ms</b>'+(minimo&&u.bruto<1000?' (el cálculo daba '+nf(u.bruto,1)+' ms, y el mínimo lo sube a 1.000)':'')+'. ';
+  t+=pre?'En <b>'+pre+'</b> muestra'+(pre>1?'s':'')+' el RTT superó al RTO anterior: con ese temporizador se habría retransmitido sin necesidad. ':'Ninguna muestra superó al temporizador anterior: no hubo retransmisiones innecesarias. ';
+  if(mx>2*media&&!pre)t+='Hubo un pico, pero el RTO ya tenía margen gracias a la desviación. ';
+  if(u.rv>u.srtt/2)t+='La desviación es grande frente al promedio, y por eso el RTO queda lejos del RTT medio. ';
+  else if(u.rv<u.srtt/10)t+='La red es muy estable: el RTO queda cerca del RTT medio y una pérdida se detecta rápido. ';
+  $('#r8b-out').innerHTML='<span>'+t+'</span>';
+}
+$('#r8b-curso').addEventListener('click',()=>{$('#r8b-txt').value='100, 120, 80, 300, 110';calc();});
+$('#r8b-gen').addEventListener('click',()=>{generar();calc();});
+$('#r8b-sem').addEventListener('click',()=>{semilla++;generar();calc();});
+['#r8b-base','#r8b-ruido','#r8b-n','#r8b-pico'].forEach(id=>$(id).addEventListener('input',()=>{generar();calc();}));
+$('#r8b-txt').addEventListener('input',calc);
+$('#r8b-min').addEventListener('change',calc);
+calc();
+})();
+</script>
+</body>
+</html>

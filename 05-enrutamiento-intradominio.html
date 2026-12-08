@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Enrutamiento dentro de una red · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="enrutamiento-intradominio">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 05 DE 14</span><h1>Enrutamiento dentro de una red: estado de enlace y vector distancia</h1><p class="lede">En el capítulo anterior un router reenviaba cada paquete consultando su tabla. Pero alguien tuvo que escribir esa tabla, y en una red de ocho routers, de cuarenta o de cuatro mil no hay nadie que la escriba a mano: los propios routers la calculan, hablando entre sí. Este capítulo explica las dos formas de hacerlo, compartir el mapa y calcular en cada router (estado de enlace, OSPF) o compartir las conclusiones y confiar en el vecino (vector distancia, RIP), y qué ocurre cuando un enlace se cae a mitad de la conversación.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>El problema: caminos mínimos calculados por muchos routers a la vez</h2><div class="prose"><p>El mensaje del chat sale de tu casa, pasa por la red troncal de Fibra Ejemplo en Ciudad Ejemplo y llega al punto de intercambio. Esa red troncal tiene un router por barrio, ocho en total (<code>R-C</code> en Centro, <code>R-P</code> en Puerto, <code>R-M</code>, <code>R-V</code>, <code>R-D</code>, <code>R-R</code>, <code>R-E</code> y <code>R-B</code> en Bellavista), unidos por las 14 avenidas principales de la ciudad, donde corre la fibra. Cada enlace tiene un <b>costo</b>, y en este capítulo el costo es el largo en kilómetros de su avenida, así que el camino «más corto» también es el de menor retardo de propagación (5 µs por kilómetro).</p></div><div class="analogia"><b>Imagínalo así</b><p>Imagina que cada barrio tiene un policía de tránsito que debe indicar a los conductores por qué avenida salir hacia cualquier otro barrio. Hay dos maneras de organizarlo. En la primera, cada policía recibe el <b>mapa completo</b> con todas las avenidas y sus largos, y calcula por su cuenta las mejores rutas: si dos policías tienen el mismo mapa, sus decisiones son coherentes. En la segunda, ningún policía tiene el mapa: cada uno solo conoce sus avenidas y, de vez en cuando, <b>pregunta a sus vecinos «¿a qué distancia estás de cada barrio?»</b> y se queda con la mejor respuesta más el largo de la avenida que lo une a ese vecino. La primera es estado de enlace; la segunda, vector distancia.</p></div><div class="prose"><p>Esos policías son los <b>protocolos de enrutamiento</b> (<i>routing protocols</i>), y los que se ejecutan dentro de una sola organización se llaman <b>protocolos de pasarela interior</b> (<i>Interior Gateway Protocols</i>, IGP). Una sola organización quiere optimizar el rendimiento y puede confiar en sus propios routers; el reparto de rutas entre organizaciones distintas es otro problema, con otras reglas, y es el de BGP (<i>Border Gateway Protocol</i>, protocolo de pasarela de frontera), en el capítulo 6.</p><p>Matemáticamente el problema es el de los <b>caminos mínimos</b> en un grafo con pesos, y sus algoritmos, Dijkstra y Bellman-Ford, se estudian en el capítulo <a href="https://aaramirez.github.io/algoritmos/09-caminos-minimos.html" target="_blank" rel="noopener">Caminos mínimos de Algoritmos</a>. Aquí no los repetimos. Lo nuevo es que no hay una computadora que los corra: los corren a la vez todos los routers, cada uno con la información que logra reunir, y la red cambia mientras tanto, porque los enlaces se caen y vuelven. Por eso el interés no está en el algoritmo sino en cómo el algoritmo se <b>distribuye</b>.</p><p>Con los costos de las avenidas (C–P 3, C–M 2, C–V 4, C–D 5, P–M 4, P–B 6, M–V 3, V–D 2, V–R 4, D–E 3, R–E 5, R–B 2, E–B 6 y M–R 7), la tabla de reenvío que debe tener <code>R-B</code> es esta:</p></div><figure class="fig fig-mapa" id="05-diagrama-1"><div class="lienzo"><svg viewBox="0 0 1080 480" style="min-width:1000px" role="img" aria-label="Mapa de la red troncal de Fibra Ejemplo en Ciudad Ejemplo, con ocho routers y catorce enlaces cuyo costo es su largo en kilómetros. Se destaca el árbol de caminos mínimos de R-B: R 2, E 6, P 6, V 6, D 8, C 9 y M 9. A la derecha, la tabla de reenvío de R-B: C por P, D por R, E por E, M por R, P por P, R por R y V por R." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a5a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a5a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a5a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a5a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a5a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a5a-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >EL ÁRBOL DE CAMINOS MÍNIMOS DE R-B: COSTO DEL ENLACE = KM</text>
+<line x1="180" y1="280" x2="140" y2="120" class="ln s-red" style="stroke-width:4"/>
+<rect x="149.0" y="191.0" width="22" height="18" rx="4" class="caja" />
+<text x="160.0" y="204.0" class="t t-xs t-b" text-anchor="middle" >3</text>
+<line x1="180" y1="280" x2="340" y2="180" class="ln ln-d"/>
+<rect x="249.0" y="221.0" width="22" height="18" rx="4" class="caja" />
+<text x="260.0" y="234.0" class="t t-xs t-b" text-anchor="middle" >2</text>
+<line x1="180" y1="280" x2="340" y2="340" class="ln ln-d"/>
+<rect x="249.0" y="301.0" width="22" height="18" rx="4" class="caja" />
+<text x="260.0" y="314.0" class="t t-xs t-b" text-anchor="middle" >4</text>
+<line x1="180" y1="280" x2="220" y2="440" class="ln ln-d"/>
+<rect x="189.0" y="351.0" width="22" height="18" rx="4" class="caja" />
+<text x="200.0" y="364.0" class="t t-xs t-b" text-anchor="middle" >5</text>
+<line x1="140" y1="120" x2="340" y2="180" class="ln ln-d"/>
+<rect x="229.0" y="141.0" width="22" height="18" rx="4" class="caja" />
+<text x="240.0" y="154.0" class="t t-xs t-b" text-anchor="middle" >4</text>
+<line x1="140" y1="120" x2="660" y2="120" class="ln s-red" style="stroke-width:4"/>
+<rect x="389.0" y="111.0" width="22" height="18" rx="4" class="caja" />
+<text x="400.0" y="124.0" class="t t-xs t-b" text-anchor="middle" >6</text>
+<line x1="340" y1="180" x2="340" y2="340" class="ln ln-d"/>
+<rect x="329.0" y="251.0" width="22" height="18" rx="4" class="caja" />
+<text x="340.0" y="264.0" class="t t-xs t-b" text-anchor="middle" >3</text>
+<line x1="340" y1="340" x2="220" y2="440" class="ln s-red" style="stroke-width:4"/>
+<rect x="269.0" y="381.0" width="22" height="18" rx="4" class="caja" />
+<text x="280.0" y="394.0" class="t t-xs t-b" text-anchor="middle" >2</text>
+<line x1="340" y1="340" x2="520" y2="260" class="ln s-red" style="stroke-width:4"/>
+<rect x="419.0" y="291.0" width="22" height="18" rx="4" class="caja" />
+<text x="430.0" y="304.0" class="t t-xs t-b" text-anchor="middle" >4</text>
+<line x1="220" y1="440" x2="540" y2="440" class="ln ln-d"/>
+<rect x="369.0" y="431.0" width="22" height="18" rx="4" class="caja" />
+<text x="380.0" y="444.0" class="t t-xs t-b" text-anchor="middle" >3</text>
+<line x1="520" y1="260" x2="540" y2="440" class="ln ln-d"/>
+<rect x="519.0" y="341.0" width="22" height="18" rx="4" class="caja" />
+<text x="530.0" y="354.0" class="t t-xs t-b" text-anchor="middle" >5</text>
+<line x1="520" y1="260" x2="660" y2="120" class="ln s-red" style="stroke-width:4"/>
+<rect x="579.0" y="181.0" width="22" height="18" rx="4" class="caja" />
+<text x="590.0" y="194.0" class="t t-xs t-b" text-anchor="middle" >2</text>
+<line x1="540" y1="440" x2="660" y2="120" class="ln s-red" style="stroke-width:4"/>
+<rect x="589.0" y="271.0" width="22" height="18" rx="4" class="caja" />
+<text x="600.0" y="284.0" class="t t-xs t-b" text-anchor="middle" >6</text>
+<line x1="340" y1="180" x2="520" y2="260" class="ln s-red" style="stroke-width:4"/>
+<rect x="419.0" y="211.0" width="22" height="18" rx="4" class="caja" />
+<text x="430.0" y="224.0" class="t t-xs t-b" text-anchor="middle" >7</text>
+<rect x="116" y="103" width="48" height="34" rx="8" class="c-red" />
+<text x="140" y="118" class="t t-s t-b" text-anchor="middle" >R-P</text>
+<text x="140" y="132" class="t t-xs t-mono" text-anchor="middle" >6</text>
+<rect x="316" y="163" width="48" height="34" rx="8" class="c-red" />
+<text x="340" y="178" class="t t-s t-b" text-anchor="middle" >R-M</text>
+<text x="340" y="192" class="t t-xs t-mono" text-anchor="middle" >9</text>
+<rect x="636" y="103" width="48" height="34" rx="8" class="c-red" />
+<text x="660" y="118" class="t t-s t-b" text-anchor="middle" >R-B</text>
+<text x="660" y="132" class="t t-xs t-mono" text-anchor="middle" >origen</text>
+<rect x="496" y="243" width="48" height="34" rx="8" class="c-red" />
+<text x="520" y="258" class="t t-s t-b" text-anchor="middle" >R-R</text>
+<text x="520" y="272" class="t t-xs t-mono" text-anchor="middle" >2</text>
+<rect x="156" y="263" width="48" height="34" rx="8" class="c-red" />
+<text x="180" y="278" class="t t-s t-b" text-anchor="middle" >R-C</text>
+<text x="180" y="292" class="t t-xs t-mono" text-anchor="middle" >9</text>
+<rect x="316" y="323" width="48" height="34" rx="8" class="c-red" />
+<text x="340" y="338" class="t t-s t-b" text-anchor="middle" >R-V</text>
+<text x="340" y="352" class="t t-xs t-mono" text-anchor="middle" >6</text>
+<rect x="196" y="423" width="48" height="34" rx="8" class="c-red" />
+<text x="220" y="438" class="t t-s t-b" text-anchor="middle" >R-D</text>
+<text x="220" y="452" class="t t-xs t-mono" text-anchor="middle" >8</text>
+<rect x="516" y="423" width="48" height="34" rx="8" class="c-red" />
+<text x="540" y="438" class="t t-s t-b" text-anchor="middle" >R-E</text>
+<text x="540" y="452" class="t t-xs t-mono" text-anchor="middle" >6</text>
+<text x="770" y="70" class="t t-s t-b" text-anchor="start" >Tabla de reenvío de R-B</text>
+<text x="770" y="88" class="t t-xs t-m" text-anchor="start" >destino · costo · salto</text>
+<rect x="764" y="97" width="170" height="22" rx="4" class="caja" />
+<text x="772" y="112" class="t t-s t-mono t-b" text-anchor="start" >R-R</text>
+<text x="830" y="112" class="t t-s t-mono" text-anchor="start" >2 km</text>
+<text x="880" y="112" class="t t-s t-mono" text-anchor="start" >→ R-R</text>
+<rect x="764" y="123" width="170" height="22" rx="4" class="caja" />
+<text x="772" y="138" class="t t-s t-mono t-b" text-anchor="start" >R-E</text>
+<text x="830" y="138" class="t t-s t-mono" text-anchor="start" >6 km</text>
+<text x="880" y="138" class="t t-s t-mono" text-anchor="start" >→ R-E</text>
+<rect x="764" y="149" width="170" height="22" rx="4" class="caja" />
+<text x="772" y="164" class="t t-s t-mono t-b" text-anchor="start" >R-P</text>
+<text x="830" y="164" class="t t-s t-mono" text-anchor="start" >6 km</text>
+<text x="880" y="164" class="t t-s t-mono" text-anchor="start" >→ R-P</text>
+<rect x="764" y="175" width="170" height="22" rx="4" class="caja" />
+<text x="772" y="190" class="t t-s t-mono t-b" text-anchor="start" >R-V</text>
+<text x="830" y="190" class="t t-s t-mono" text-anchor="start" >6 km</text>
+<text x="880" y="190" class="t t-s t-mono" text-anchor="start" >→ R-R</text>
+<rect x="764" y="201" width="170" height="22" rx="4" class="caja" />
+<text x="772" y="216" class="t t-s t-mono t-b" text-anchor="start" >R-D</text>
+<text x="830" y="216" class="t t-s t-mono" text-anchor="start" >8 km</text>
+<text x="880" y="216" class="t t-s t-mono" text-anchor="start" >→ R-R</text>
+<rect x="764" y="227" width="170" height="22" rx="4" class="caja" />
+<text x="772" y="242" class="t t-s t-mono t-b" text-anchor="start" >R-C</text>
+<text x="830" y="242" class="t t-s t-mono" text-anchor="start" >9 km</text>
+<text x="880" y="242" class="t t-s t-mono" text-anchor="start" >→ R-P</text>
+<rect x="764" y="253" width="170" height="22" rx="4" class="caja" />
+<text x="772" y="268" class="t t-s t-mono t-b" text-anchor="start" >R-M</text>
+<text x="830" y="268" class="t t-s t-mono" text-anchor="start" >9 km</text>
+<text x="880" y="268" class="t t-s t-mono" text-anchor="start" >→ R-R</text>
+<text x="770" y="320" class="t t-xs t-m" text-anchor="start" >Trazo grueso: el árbol. Trazo punteado:</text>
+<text x="770" y="334" class="t t-xs t-m" text-anchor="start" >enlaces que ningún camino mínimo usa</text>
+<text x="770" y="350" class="t t-xs t-m" text-anchor="start" >(C–M, C–V, C–D, P–M, M–V, D–E, R–E).</text>
+<text x="770" y="376" class="t t-xs t-m" text-anchor="start" >Empates: P, V y E dan 6; Dijkstra</text>
+<text x="770" y="390" class="t t-xs t-m" text-anchor="start" >fija primero la letra menor.</text>
+</svg></div><figcaption><b>La red troncal y el árbol de caminos mínimos de <code>R-B</code>.</b> Cada rectángulo es un router y cada número, el costo del enlace en kilómetros. El trazo grueso es el árbol de caminos mínimos desde <code>R-B</code>: R a 2 km, E, P y V a 6, D a 8, C y M a 9. A la derecha, la tabla de reenvío de <code>R-B</code>: el siguiente salto hacia cada destino. Es la misma tabla que debe salir de cualquiera de los dos protocolos de este capítulo.</figcaption></figure><div class="prose"><p>Observa dos cosas. A <code>R-V</code> el camino pasa por <code>R-R</code> (2 + 4 = 6) aunque <code>R-B</code> y <code>R-V</code> no estén unidos. Y hay empates: <code>R-E</code>, <code>R-P</code> y <code>R-V</code> están todos a 6 km. Para que dos routers que calculan por separado lleguen al mismo resultado, los protocolos necesitan una <b>regla de desempate</b> determinista. En nuestros ejemplos, Dijkstra fija primero el router de letra menor (orden alfabético); los protocolos reales aplican otra regla fija o se quedan con los dos caminos y reparten la carga, una técnica llamada ECMP (<i>Equal-Cost Multi-Path</i>) del capítulo 13.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira tu tabla de rutas y descubre la regla del prefijo más largo en acción</h3></div><p>Vas a listar las rutas IPv4 de tu propio equipo. Es de solo lectura. Un equipo doméstico tiene pocas filas, pero ya contiene todo lo del capítulo anterior: prefijos y siguiente salto.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>route print -4</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>netstat -rn -f inet</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ip route</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Encuentra la ruta por omisión (<code>0.0.0.0/0</code> o <code>default</code>) y su puerta de enlace: es el router de tu casa u oficina.</span></li><li><span>Busca la ruta de tu red local (<code>192.168.x.0/24</code>, por ejemplo) y una ruta <code>127.0.0.0/8</code>, la del propio equipo.</span></li></ol><p><b>Qué observar:</b> el siguiente salto de la ruta por omisión y la columna de métrica (el costo). Si tienes una <b>VPN</b> (<i>Virtual Private Network</i>, red privada virtual) activa, es probable que veas dos rutas, <code>0.0.0.0/1</code> y <code>128.0.0.0/1</code>, que cubren todo Internet con prefijos más largos que el <code>/0</code> y, por la regla del prefijo más largo, ganan sin borrar la ruta por omisión original. Un equipo es un router pequeño: aquí el enrutamiento es manual o por DHCP (<i>Dynamic Host Configuration Protocol</i>, el que entrega la configuración al conectarte), sin protocolos.</p></div></section>
+<section><h2>Estado de enlace: inundar la topología y correr Dijkstra en cada router (OSPF, IS-IS)</h2><div class="prose"><p>En un protocolo de <b>estado de enlace</b> (<i>link-state</i>) cada router hace tres cosas:</p><ol class="steps"><li><span><b>Descubre a sus vecinos</b> y mide el costo de cada enlace, enviando mensajes <i>Hello</i> periódicos.</span></li><li><span><b>Anuncia lo que sabe</b> a todos los routers de la red: «yo soy <code>R-P</code>, mis enlaces son C a 3, M a 4 y B a 6». Ese anuncio es un <b>LSA</b> (<i>Link-State Advertisement</i>, anuncio de estado de enlace). Se reparte por <b>inundación</b> (<i>flooding</i>): cada router que recibe un anuncio nuevo lo copia por todos sus enlaces menos por el que llegó. Cada anuncio lleva un número de secuencia, así que el router acepta solo el más reciente y descarta los repetidos. Al terminar, todos tienen la misma <b>base de datos de estado de enlace</b> (<i>link-state database</i>, LSDB): el mapa completo.</span></li><li><span><b>Corre Dijkstra</b> sobre ese mapa, poniéndose como origen, y arma su tabla de reenvío.</span></li></ol></div><figure class="fig fig-comparacion" id="05-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:760px" role="img" aria-label="Tabla de la ejecución de Dijkstra en R-B, paso a paso. Cada fila fija un router: B con 0, luego R con 2, E con 6, P con 6, V con 6, D con 8, C con 9 y M con 9. Cada celda muestra la mejor distancia conocida y el router por el que se llega. Las celdas ya fijadas están resaltadas." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a5b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a5b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a5b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a5b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a5b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a5b-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >DIJKSTRA EN R-B: CADA FILA FIJA UN ROUTER Y RELAJA A SUS VECINOS</text>
+<text x="20" y="52" class="t t-xs t-b t-m" text-anchor="start" >paso</text>
+<text x="70" y="52" class="t t-xs t-b t-m" text-anchor="start" >se fija</text>
+<text x="230" y="52" class="t t-s t-b" text-anchor="middle" >R-R</text>
+<text x="320" y="52" class="t t-s t-b" text-anchor="middle" >R-E</text>
+<text x="410" y="52" class="t t-s t-b" text-anchor="middle" >R-P</text>
+<text x="500" y="52" class="t t-s t-b" text-anchor="middle" >R-V</text>
+<text x="590" y="52" class="t t-s t-b" text-anchor="middle" >R-D</text>
+<text x="680" y="52" class="t t-s t-b" text-anchor="middle" >R-C</text>
+<text x="770" y="52" class="t t-s t-b" text-anchor="middle" >R-M</text>
+<text x="30" y="90" class="t t-s t-mono" text-anchor="start" >0</text>
+<text x="70" y="90" class="t t-s t-b t-mono" text-anchor="start" >R-B (0)</text>
+<rect x="190" y="66" width="80" height="34" rx="4" class="caja" />
+<text x="230" y="87" class="t t-s t-mono" text-anchor="middle" >2 vía B</text>
+<rect x="280" y="66" width="80" height="34" rx="4" class="caja" />
+<text x="320" y="87" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="370" y="66" width="80" height="34" rx="4" class="caja" />
+<text x="410" y="87" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="460" y="66" width="80" height="34" rx="4" class="caja" />
+<text x="500" y="87" class="t t-s t-m" text-anchor="middle" >∞</text>
+<rect x="550" y="66" width="80" height="34" rx="4" class="caja" />
+<text x="590" y="87" class="t t-s t-m" text-anchor="middle" >∞</text>
+<rect x="640" y="66" width="80" height="34" rx="4" class="caja" />
+<text x="680" y="87" class="t t-s t-m" text-anchor="middle" >∞</text>
+<rect x="730" y="66" width="80" height="34" rx="4" class="caja" />
+<text x="770" y="87" class="t t-s t-m" text-anchor="middle" >∞</text>
+<text x="30" y="130" class="t t-s t-mono" text-anchor="start" >1</text>
+<text x="70" y="130" class="t t-s t-b t-mono" text-anchor="start" >R-R (2)</text>
+<rect x="190" y="106" width="80" height="34" rx="4" class="c-enl" />
+<text x="230" y="127" class="t t-s t-mono t-b" text-anchor="middle" >2 vía B</text>
+<rect x="280" y="106" width="80" height="34" rx="4" class="caja" />
+<text x="320" y="127" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="370" y="106" width="80" height="34" rx="4" class="caja" />
+<text x="410" y="127" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="460" y="106" width="80" height="34" rx="4" class="caja" />
+<text x="500" y="127" class="t t-s t-mono" text-anchor="middle" >6 vía R</text>
+<rect x="550" y="106" width="80" height="34" rx="4" class="caja" />
+<text x="590" y="127" class="t t-s t-m" text-anchor="middle" >∞</text>
+<rect x="640" y="106" width="80" height="34" rx="4" class="caja" />
+<text x="680" y="127" class="t t-s t-m" text-anchor="middle" >∞</text>
+<rect x="730" y="106" width="80" height="34" rx="4" class="caja" />
+<text x="770" y="127" class="t t-s t-mono" text-anchor="middle" >9 vía R</text>
+<text x="30" y="170" class="t t-s t-mono" text-anchor="start" >2</text>
+<text x="70" y="170" class="t t-s t-b t-mono" text-anchor="start" >R-E (6)</text>
+<rect x="190" y="146" width="80" height="34" rx="4" class="c-enl" />
+<text x="230" y="167" class="t t-s t-mono" text-anchor="middle" >2 vía B</text>
+<rect x="280" y="146" width="80" height="34" rx="4" class="c-enl" />
+<text x="320" y="167" class="t t-s t-mono t-b" text-anchor="middle" >6 vía B</text>
+<rect x="370" y="146" width="80" height="34" rx="4" class="caja" />
+<text x="410" y="167" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="460" y="146" width="80" height="34" rx="4" class="caja" />
+<text x="500" y="167" class="t t-s t-mono" text-anchor="middle" >6 vía R</text>
+<rect x="550" y="146" width="80" height="34" rx="4" class="caja" />
+<text x="590" y="167" class="t t-s t-mono" text-anchor="middle" >9 vía E</text>
+<rect x="640" y="146" width="80" height="34" rx="4" class="caja" />
+<text x="680" y="167" class="t t-s t-m" text-anchor="middle" >∞</text>
+<rect x="730" y="146" width="80" height="34" rx="4" class="caja" />
+<text x="770" y="167" class="t t-s t-mono" text-anchor="middle" >9 vía R</text>
+<text x="30" y="210" class="t t-s t-mono" text-anchor="start" >3</text>
+<text x="70" y="210" class="t t-s t-b t-mono" text-anchor="start" >R-P (6)</text>
+<rect x="190" y="186" width="80" height="34" rx="4" class="c-enl" />
+<text x="230" y="207" class="t t-s t-mono" text-anchor="middle" >2 vía B</text>
+<rect x="280" y="186" width="80" height="34" rx="4" class="c-enl" />
+<text x="320" y="207" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="370" y="186" width="80" height="34" rx="4" class="c-enl" />
+<text x="410" y="207" class="t t-s t-mono t-b" text-anchor="middle" >6 vía B</text>
+<rect x="460" y="186" width="80" height="34" rx="4" class="caja" />
+<text x="500" y="207" class="t t-s t-mono" text-anchor="middle" >6 vía R</text>
+<rect x="550" y="186" width="80" height="34" rx="4" class="caja" />
+<text x="590" y="207" class="t t-s t-mono" text-anchor="middle" >9 vía E</text>
+<rect x="640" y="186" width="80" height="34" rx="4" class="caja" />
+<text x="680" y="207" class="t t-s t-mono" text-anchor="middle" >9 vía P</text>
+<rect x="730" y="186" width="80" height="34" rx="4" class="caja" />
+<text x="770" y="207" class="t t-s t-mono" text-anchor="middle" >9 vía R</text>
+<text x="30" y="250" class="t t-s t-mono" text-anchor="start" >4</text>
+<text x="70" y="250" class="t t-s t-b t-mono" text-anchor="start" >R-V (6)</text>
+<rect x="190" y="226" width="80" height="34" rx="4" class="c-enl" />
+<text x="230" y="247" class="t t-s t-mono" text-anchor="middle" >2 vía B</text>
+<rect x="280" y="226" width="80" height="34" rx="4" class="c-enl" />
+<text x="320" y="247" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="370" y="226" width="80" height="34" rx="4" class="c-enl" />
+<text x="410" y="247" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="460" y="226" width="80" height="34" rx="4" class="c-enl" />
+<text x="500" y="247" class="t t-s t-mono t-b" text-anchor="middle" >6 vía R</text>
+<rect x="550" y="226" width="80" height="34" rx="4" class="caja" />
+<text x="590" y="247" class="t t-s t-mono" text-anchor="middle" >8 vía V</text>
+<rect x="640" y="226" width="80" height="34" rx="4" class="caja" />
+<text x="680" y="247" class="t t-s t-mono" text-anchor="middle" >9 vía P</text>
+<rect x="730" y="226" width="80" height="34" rx="4" class="caja" />
+<text x="770" y="247" class="t t-s t-mono" text-anchor="middle" >9 vía R</text>
+<text x="30" y="290" class="t t-s t-mono" text-anchor="start" >5</text>
+<text x="70" y="290" class="t t-s t-b t-mono" text-anchor="start" >R-D (8)</text>
+<rect x="190" y="266" width="80" height="34" rx="4" class="c-enl" />
+<text x="230" y="287" class="t t-s t-mono" text-anchor="middle" >2 vía B</text>
+<rect x="280" y="266" width="80" height="34" rx="4" class="c-enl" />
+<text x="320" y="287" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="370" y="266" width="80" height="34" rx="4" class="c-enl" />
+<text x="410" y="287" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="460" y="266" width="80" height="34" rx="4" class="c-enl" />
+<text x="500" y="287" class="t t-s t-mono" text-anchor="middle" >6 vía R</text>
+<rect x="550" y="266" width="80" height="34" rx="4" class="c-enl" />
+<text x="590" y="287" class="t t-s t-mono t-b" text-anchor="middle" >8 vía V</text>
+<rect x="640" y="266" width="80" height="34" rx="4" class="caja" />
+<text x="680" y="287" class="t t-s t-mono" text-anchor="middle" >9 vía P</text>
+<rect x="730" y="266" width="80" height="34" rx="4" class="caja" />
+<text x="770" y="287" class="t t-s t-mono" text-anchor="middle" >9 vía R</text>
+<text x="30" y="330" class="t t-s t-mono" text-anchor="start" >6</text>
+<text x="70" y="330" class="t t-s t-b t-mono" text-anchor="start" >R-C (9)</text>
+<rect x="190" y="306" width="80" height="34" rx="4" class="c-enl" />
+<text x="230" y="327" class="t t-s t-mono" text-anchor="middle" >2 vía B</text>
+<rect x="280" y="306" width="80" height="34" rx="4" class="c-enl" />
+<text x="320" y="327" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="370" y="306" width="80" height="34" rx="4" class="c-enl" />
+<text x="410" y="327" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="460" y="306" width="80" height="34" rx="4" class="c-enl" />
+<text x="500" y="327" class="t t-s t-mono" text-anchor="middle" >6 vía R</text>
+<rect x="550" y="306" width="80" height="34" rx="4" class="c-enl" />
+<text x="590" y="327" class="t t-s t-mono" text-anchor="middle" >8 vía V</text>
+<rect x="640" y="306" width="80" height="34" rx="4" class="c-enl" />
+<text x="680" y="327" class="t t-s t-mono t-b" text-anchor="middle" >9 vía P</text>
+<rect x="730" y="306" width="80" height="34" rx="4" class="caja" />
+<text x="770" y="327" class="t t-s t-mono" text-anchor="middle" >9 vía R</text>
+<text x="30" y="370" class="t t-s t-mono" text-anchor="start" >7</text>
+<text x="70" y="370" class="t t-s t-b t-mono" text-anchor="start" >R-M (9)</text>
+<rect x="190" y="346" width="80" height="34" rx="4" class="c-enl" />
+<text x="230" y="367" class="t t-s t-mono" text-anchor="middle" >2 vía B</text>
+<rect x="280" y="346" width="80" height="34" rx="4" class="c-enl" />
+<text x="320" y="367" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="370" y="346" width="80" height="34" rx="4" class="c-enl" />
+<text x="410" y="367" class="t t-s t-mono" text-anchor="middle" >6 vía B</text>
+<rect x="460" y="346" width="80" height="34" rx="4" class="c-enl" />
+<text x="500" y="367" class="t t-s t-mono" text-anchor="middle" >6 vía R</text>
+<rect x="550" y="346" width="80" height="34" rx="4" class="c-enl" />
+<text x="590" y="367" class="t t-s t-mono" text-anchor="middle" >8 vía V</text>
+<rect x="640" y="346" width="80" height="34" rx="4" class="c-enl" />
+<text x="680" y="367" class="t t-s t-mono" text-anchor="middle" >9 vía P</text>
+<rect x="730" y="346" width="80" height="34" rx="4" class="c-enl" />
+<text x="770" y="367" class="t t-s t-mono t-b" text-anchor="middle" >9 vía R</text>
+<text x="880" y="430" class="t t-xs t-m" text-anchor="end" >Verde: ya fijado, ya no cambia. Blanco: estimación todavía mejorable.</text>
+</svg></div><figcaption><b>Dijkstra en <code>R-B</code>, paso a paso.</b> Cada fila fija un router (el de menor distancia entre los que aún no están fijados) y relaja a sus vecinos, es decir, mejora la distancia de los que se pueden alcanzar más barato pasando por él. Cada celda muestra la mejor distancia conocida y el router desde el que se llega. El orden de fijación es B, R, E, P, V, D, C y M. Una celda verde ya no cambiará: ese es el invariante del algoritmo.</figcaption></figure><div class="prose"><p>Dijkstra funciona porque todos los costos son positivos: el router con la menor distancia tentativa no puede mejorarse pasando por otro, ya que cualquier otro camino tendría que sumar costos de una distancia mayor. Con un montículo binario cuesta O(E log V) por ejecución, unos pocos milisegundos incluso en redes de miles de routers.</p><p>Si todos los routers tienen la misma base de datos y calculan con la misma regla de desempate, sus tablas son <b>coherentes</b>: lo que <code>R-P</code> cree que <code>R-C</code> hará con un paquete es lo que <code>R-C</code> hace. Esa coherencia es la gran ventaja del estado de enlace, y la causa de que lo usen casi todas las redes troncales de operadores.</p><p>Los dos protocolos de estado de enlace más usados son estos. <b>OSPF</b> (<i>Open Shortest Path First</i>, primero el camino abierto más corto; versión 2 en el <a href="https://www.rfc-editor.org/rfc/rfc2328" target="_blank" rel="noopener">RFC 2328</a>) corre sobre <b>IP</b> (<i>Internet Protocol</i>), con el protocolo número 89, y es el más usado en redes de empresas. <b>IS-IS</b> (<i>Intermediate System to Intermediate System</i>, <a href="https://www.rfc-editor.org/rfc/rfc1195" target="_blank" rel="noopener">RFC 1195</a>, basado en la norma ISO 10589) corre directamente sobre la capa de enlace, no sobre IP, y es muy común en redes troncales de operadores. Funcionan igual en lo esencial. En ambos el costo de un enlace lo fija el administrador, normalmente a partir de su capacidad: muchos equipos usan por omisión la fórmula 100 Mbps dividido por el ancho de banda del enlace. En nuestro ejemplo, el costo son los kilómetros.</p></div><figure class="fig fig-mapa" id="05-diagrama-3"><div class="lienzo"><svg viewBox="0 0 1080 480" style="min-width:1000px" role="img" aria-label="Inundación de anuncios de estado de enlace cuando se cae el enlace P-B. En el instante 0, R-P y R-B detectan la caída y generan un anuncio nuevo. En el instante 1 lo reciben R-C, R-M, R-R y R-E; en el instante 2, R-V y R-D. Cada router recalcula Dijkstra. A la derecha, el efecto: de R-B a R-C el camino pasa de 9 km por P a 10 km por R y V." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a5c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a5c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a5c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a5c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a5c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a5c-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >SE CAE EL ENLACE P–B: CADA ROUTER SE ENTERA POR INUNDACIÓN Y RECALCULA DIJKSTRA</text>
+<line x1="180" y1="280" x2="140" y2="120" class="ln"/>
+<rect x="149.0" y="191.0" width="22" height="18" rx="4" class="caja" />
+<text x="160.0" y="204.0" class="t t-xs t-b" text-anchor="middle" >3</text>
+<line x1="180" y1="280" x2="340" y2="180" class="ln"/>
+<rect x="249.0" y="221.0" width="22" height="18" rx="4" class="caja" />
+<text x="260.0" y="234.0" class="t t-xs t-b" text-anchor="middle" >2</text>
+<line x1="180" y1="280" x2="340" y2="340" class="ln"/>
+<rect x="249.0" y="301.0" width="22" height="18" rx="4" class="caja" />
+<text x="260.0" y="314.0" class="t t-xs t-b" text-anchor="middle" >4</text>
+<line x1="180" y1="280" x2="220" y2="440" class="ln"/>
+<rect x="189.0" y="351.0" width="22" height="18" rx="4" class="caja" />
+<text x="200.0" y="364.0" class="t t-xs t-b" text-anchor="middle" >5</text>
+<line x1="140" y1="120" x2="340" y2="180" class="ln"/>
+<rect x="229.0" y="141.0" width="22" height="18" rx="4" class="caja" />
+<text x="240.0" y="154.0" class="t t-xs t-b" text-anchor="middle" >4</text>
+<line x1="140" y1="120" x2="660" y2="120" class="ln" style="stroke:var(--warm);stroke-width:3;stroke-dasharray:3 6"/>
+<text x="400.0" y="110.0" class="t t-s t-b" text-anchor="middle" style="fill:var(--warm)">caído</text>
+<line x1="340" y1="180" x2="340" y2="340" class="ln"/>
+<rect x="329.0" y="251.0" width="22" height="18" rx="4" class="caja" />
+<text x="340.0" y="264.0" class="t t-xs t-b" text-anchor="middle" >3</text>
+<line x1="340" y1="340" x2="220" y2="440" class="ln"/>
+<rect x="269.0" y="381.0" width="22" height="18" rx="4" class="caja" />
+<text x="280.0" y="394.0" class="t t-xs t-b" text-anchor="middle" >2</text>
+<line x1="340" y1="340" x2="520" y2="260" class="ln"/>
+<rect x="419.0" y="291.0" width="22" height="18" rx="4" class="caja" />
+<text x="430.0" y="304.0" class="t t-xs t-b" text-anchor="middle" >4</text>
+<line x1="220" y1="440" x2="540" y2="440" class="ln"/>
+<rect x="369.0" y="431.0" width="22" height="18" rx="4" class="caja" />
+<text x="380.0" y="444.0" class="t t-xs t-b" text-anchor="middle" >3</text>
+<line x1="520" y1="260" x2="540" y2="440" class="ln"/>
+<rect x="519.0" y="341.0" width="22" height="18" rx="4" class="caja" />
+<text x="530.0" y="354.0" class="t t-xs t-b" text-anchor="middle" >5</text>
+<line x1="520" y1="260" x2="660" y2="120" class="ln"/>
+<rect x="579.0" y="181.0" width="22" height="18" rx="4" class="caja" />
+<text x="590.0" y="194.0" class="t t-xs t-b" text-anchor="middle" >2</text>
+<line x1="540" y1="440" x2="660" y2="120" class="ln"/>
+<rect x="589.0" y="271.0" width="22" height="18" rx="4" class="caja" />
+<text x="600.0" y="284.0" class="t t-xs t-b" text-anchor="middle" >6</text>
+<line x1="340" y1="180" x2="520" y2="260" class="ln"/>
+<rect x="419.0" y="211.0" width="22" height="18" rx="4" class="caja" />
+<text x="430.0" y="224.0" class="t t-xs t-b" text-anchor="middle" >7</text>
+<rect x="116" y="103" width="48" height="34" rx="8" class="c-apl" />
+<text x="140" y="118" class="t t-s t-b" text-anchor="middle" >R-P</text>
+<text x="140" y="132" class="t t-xs t-mono" text-anchor="middle" >t = 0</text>
+<rect x="316" y="163" width="48" height="34" rx="8" class="c-fis" />
+<text x="340" y="178" class="t t-s t-b" text-anchor="middle" >R-M</text>
+<text x="340" y="192" class="t t-xs t-mono" text-anchor="middle" >t = 1</text>
+<rect x="636" y="103" width="48" height="34" rx="8" class="c-apl" />
+<text x="660" y="118" class="t t-s t-b" text-anchor="middle" >R-B</text>
+<text x="660" y="132" class="t t-xs t-mono" text-anchor="middle" >t = 0</text>
+<rect x="496" y="243" width="48" height="34" rx="8" class="c-fis" />
+<text x="520" y="258" class="t t-s t-b" text-anchor="middle" >R-R</text>
+<text x="520" y="272" class="t t-xs t-mono" text-anchor="middle" >t = 1</text>
+<rect x="156" y="263" width="48" height="34" rx="8" class="c-fis" />
+<text x="180" y="278" class="t t-s t-b" text-anchor="middle" >R-C</text>
+<text x="180" y="292" class="t t-xs t-mono" text-anchor="middle" >t = 1</text>
+<rect x="316" y="323" width="48" height="34" rx="8" class="c-enl" />
+<text x="340" y="338" class="t t-s t-b" text-anchor="middle" >R-V</text>
+<text x="340" y="352" class="t t-xs t-mono" text-anchor="middle" >t = 2</text>
+<rect x="196" y="423" width="48" height="34" rx="8" class="c-enl" />
+<text x="220" y="438" class="t t-s t-b" text-anchor="middle" >R-D</text>
+<text x="220" y="452" class="t t-xs t-mono" text-anchor="middle" >t = 2</text>
+<rect x="516" y="423" width="48" height="34" rx="8" class="c-fis" />
+<text x="540" y="438" class="t t-s t-b" text-anchor="middle" >R-E</text>
+<text x="540" y="452" class="t t-xs t-mono" text-anchor="middle" >t = 1</text>
+<text x="770" y="70" class="t t-s t-b" text-anchor="start" >Cómo se propaga</text>
+<rect x="764" y="86" width="14" height="14" rx="3" class="c-apl" />
+<text x="786" y="98" class="t t-xs" text-anchor="start" >t = 0: los dos extremos del enlace</text>
+<rect x="764" y="112" width="14" height="14" rx="3" class="c-fis" />
+<text x="786" y="124" class="t t-xs" text-anchor="start" >t = 1: sus vecinos reenvían el anuncio</text>
+<rect x="764" y="138" width="14" height="14" rx="3" class="c-enl" />
+<text x="786" y="150" class="t t-xs" text-anchor="start" >t = 2: R-V y R-D, a dos saltos de la falla</text>
+<text x="770" y="190" class="t t-s t-b" text-anchor="start" >Qué cambia en R-B</text>
+<text x="770" y="210" class="t t-xs t-mono" text-anchor="start" >Antes: a R-C, 9 km por R-P</text>
+<text x="770" y="228" class="t t-xs t-mono" text-anchor="start" >Después: a R-C, 10 km por R-R</text>
+<text x="770" y="246" class="t t-xs t-mono t-m" text-anchor="start" >(B–R–V–C = 2 + 4 + 4)</text>
+<text x="770" y="280" class="t t-xs t-m" text-anchor="start" >Cada anuncio lleva un número</text>
+<text x="770" y="294" class="t t-xs t-m" text-anchor="start" >de secuencia: el router acepta</text>
+<text x="770" y="308" class="t t-xs t-m" text-anchor="start" >solo el más nuevo y no lo repite</text>
+<text x="770" y="322" class="t t-xs t-m" text-anchor="start" >por donde llegó.</text>
+</svg></div><figcaption><b>Qué pasa cuando se cae el enlace P–B.</b> En t = 0, <code>R-P</code> y <code>R-B</code> notan que dejaron de oír los <i>Hello</i> de su vecino y emiten un LSA nuevo, con el enlace ausente. En t = 1 lo reciben sus vecinos, que lo reenvían; en t = 2 llega a los más lejanos, <code>R-V</code> y <code>R-D</code>, a dos saltos de la falla. Cada router vuelve a correr Dijkstra: el camino de <code>R-B</code> a <code>R-C</code> pasa de 9 km por <code>R-P</code> a 10 km por <code>R-R</code> y <code>R-V</code>.</figcaption></figure><div class="prose"><p>La reacción a una falla toma tres pasos: <b>detectar</b> (el vecino deja de responder a los <i>Hello</i>; con OSPF, 10 segundos entre mensajes y 40 para declarar caído, aunque <b>BFD</b>, <i>Bidirectional Forwarding Detection</i>, detección de reenvío bidireccional, <a href="https://www.rfc-editor.org/rfc/rfc5880" target="_blank" rel="noopener">RFC 5880</a>, lo detecta en decenas de milisegundos), <b>inundar</b> el LSA nuevo y <b>recalcular</b>. Para que dos routers pasen de vecinos recién conocidos a tener bases de datos idénticas, OSPF sigue un protocolo con estados:</p></div><figure class="fig fig-flujo" id="05-diagrama-4"><div class="lienzo"><svg viewBox="0 0 960 560" style="min-width:860px" role="img" aria-label="Diagrama de secuencia de cómo dos routers OSPF, R-B y R-P, pasan a ser vecinos plenos. 1, Hello de R-B. 2, Hello de R-P que lista a R-B: estado dos vías. 3 y 4, paquetes de descripción de la base de datos, primero para elegir quién manda y luego con las cabeceras de anuncios. 5, petición de estado de enlace por los anuncios que faltan. 6, actualización con los anuncios. 7, acuse de recibo. Los dos quedan en estado pleno y corren Dijkstra." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a5d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a5d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a5d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a5d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a5d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a5d-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >OSPF: DE DOS ROUTERS QUE SE CONOCEN A UNA BASE DE DATOS IDÉNTICA</text>
+<rect x="185.0" y="36" width="130" height="44" rx="6" class="c-red" />
+<text x="250.0" y="55.0" class="t t-s t-b" text-anchor="middle" >R-B</text>
+<text x="250.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >10.255.0.8</text>
+<line x1="250" y1="80" x2="250" y2="540" class="vida"/>
+<rect x="585.0" y="36" width="130" height="44" rx="6" class="c-red" />
+<text x="650.0" y="55.0" class="t t-s t-b" text-anchor="middle" >R-P</text>
+<text x="650.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >10.255.0.2</text>
+<line x1="650" y1="80" x2="650" y2="540" class="vida"/>
+<line x1="254" y1="110" x2="646" y2="110" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a5d-red)"/>
+<text x="450.0" y="102" class="t t-s t-b k-red" text-anchor="middle" >① Hello</text>
+<text x="450.0" y="126" class="t t-xs t-mono" text-anchor="middle" >mi ID 10.255.0.8, vecinos: ninguno</text>
+<text x="178" y="114" class="t t-xs t-b" text-anchor="end" >Init</text>
+<line x1="646" y1="170" x2="254" y2="170" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a5d-red)"/>
+<text x="450.0" y="162" class="t t-s t-b k-red" text-anchor="middle" >② Hello</text>
+<text x="450.0" y="186" class="t t-xs t-mono" text-anchor="middle" >mi ID 10.255.0.2, vecinos: 10.255.0.8</text>
+<text x="722" y="174" class="t t-xs t-b" text-anchor="start" >2-Way</text>
+<line x1="254" y1="230" x2="646" y2="230" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a5d-red)"/>
+<text x="450.0" y="222" class="t t-s t-b k-red" text-anchor="middle" >③ DBD (maestro)</text>
+<text x="450.0" y="246" class="t t-xs t-mono" text-anchor="middle" >elegimos quién manda; el ID mayor es el maestro</text>
+<text x="178" y="234" class="t t-xs t-b" text-anchor="end" >ExStart</text>
+<text x="722" y="234" class="t t-xs t-b" text-anchor="start" >ExStart</text>
+<line x1="646" y1="290" x2="254" y2="290" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a5d-red)"/>
+<text x="450.0" y="282" class="t t-s t-b k-red" text-anchor="middle" >④ DBD</text>
+<text x="450.0" y="306" class="t t-xs t-mono" text-anchor="middle" >cabeceras de mis anuncios (id, secuencia)</text>
+<text x="178" y="294" class="t t-xs t-b" text-anchor="end" >Exchange</text>
+<text x="722" y="294" class="t t-xs t-b" text-anchor="start" >Exchange</text>
+<line x1="254" y1="350" x2="646" y2="350" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a5d-red)"/>
+<text x="450.0" y="342" class="t t-s t-b k-red" text-anchor="middle" >⑤ LSR</text>
+<text x="450.0" y="366" class="t t-xs t-mono" text-anchor="middle" >me faltan estos anuncios</text>
+<text x="178" y="354" class="t t-xs t-b" text-anchor="end" >Loading</text>
+<line x1="646" y1="410" x2="254" y2="410" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a5d-red)"/>
+<text x="450.0" y="402" class="t t-s t-b k-red" text-anchor="middle" >⑥ LSU</text>
+<text x="450.0" y="426" class="t t-xs t-mono" text-anchor="middle" >los anuncios completos</text>
+<line x1="254" y1="470" x2="646" y2="470" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a5d-red)"/>
+<text x="450.0" y="462" class="t t-s t-b k-red" text-anchor="middle" >⑦ LSAck</text>
+<text x="450.0" y="486" class="t t-xs t-mono" text-anchor="middle" >recibido</text>
+<text x="178" y="474" class="t t-xs t-b" text-anchor="end" >Full</text>
+<text x="722" y="474" class="t t-xs t-b" text-anchor="start" >Full</text>
+<text x="480" y="515" class="t t-s t-b" text-anchor="middle" >Full: bases idénticas → Dijkstra → tabla de reenvío</text>
+<text x="30" y="540" class="t t-xs t-m" text-anchor="start" >Hello cada 10 s (enlaces punto a punto); vecino caído tras 40 s sin Hello. Va sobre IP, protocolo 89, a 224.0.0.5.</text>
+</svg></div><figcaption><b>Cómo se hacen vecinos dos routers OSPF.</b> Se saludan con <i>Hello</i> (primero sin conocerse, después listándose el uno al otro), se turnan para describir sus bases de datos con mensajes <b>DBD</b> (<i>Database Description</i>, descripción de la base de datos: primero para decidir quién manda, luego con las cabeceras de sus anuncios), piden con <b>LSR</b> (<i>Link-State Request</i>, petición de estado de enlace) los anuncios que les faltan, reciben su contenido en un <b>LSU</b> (<i>Link-State Update</i>, actualización de estado de enlace) y confirman con un <b>LSAck</b> (<i>Link-State Acknowledgment</i>, acuse de recibo). Al final están en estado pleno (<i>Full</i>) y tienen bases de datos idénticas.</figcaption></figure><div class="prose"><p>Cada anuncio envejece: tiene una edad que sube, y si su dueño no lo refresca antes de una hora, se borra. El router lo refresca cada 30 minutos aunque nada haya cambiado. Así la base de datos se limpia sola cuando un router muere sin avisar.</p></div><div class="lab" id="05-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una red de routers que dibujas: cambia el costo de un enlace y mira la ejecución de Dijkstra paso a paso en el router que elijas</h3></div><p class="hint">Elige un router de origen (con <code>R-P</code> y los costos originales sale el orden P, C, M, B, V, D, R, E) y avanza paso a paso. Selecciona un enlace en el mapa o en la lista y cambia su costo o derríbalo. Prueba con el origen <code>R-B</code> y derriba P–B: de <code>R-B</code> a <code>R-C</code> el costo pasa de 9 a 10.</p><style>
+[id="05-lab-1"] .rt5a-mapa{width:100%;height:auto;max-height:430px;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px}
+[id="05-lab-1"] .rt5a-mapa .e{stroke:var(--muted);stroke-width:1.6;fill:none;cursor:pointer}
+[id="05-lab-1"] .rt5a-mapa .e.arbol{stroke:var(--c-red);stroke-width:4.5}
+[id="05-lab-1"] .rt5a-mapa .e.sel{stroke:var(--warm);stroke-width:3.5}
+[id="05-lab-1"] .rt5a-mapa .e.caido{stroke-dasharray:3 6;opacity:.5}
+[id="05-lab-1"] .rt5a-mapa .eh{stroke:transparent;stroke-width:16;cursor:pointer}
+[id="05-lab-1"] .rt5a-mapa .n rect{fill:var(--card);stroke:var(--muted);stroke-width:1.5}
+[id="05-lab-1"] .rt5a-mapa .n.fijo rect{fill:var(--c-enl-s);stroke:var(--c-enl)}
+[id="05-lab-1"] .rt5a-mapa .n.ahora rect{fill:var(--c-fis-s);stroke:var(--c-fis);stroke-width:3}
+[id="05-lab-1"] .rt5a-mapa .n.origen rect{stroke:var(--c-red);stroke-width:3}
+[id="05-lab-1"] .rt5a-mapa .n.front rect{stroke:var(--c-fis)}
+[id="05-lab-1"] .rt5a-mapa text{font-family:var(--f-display);fill:var(--ink);pointer-events:none}
+[id="05-lab-1"] .rt5a-mapa .c{font:700 11px var(--f-mono)}
+[id="05-lab-1"] .rt5a-mapa .cb{fill:var(--card);stroke:var(--line)}
+[id="05-lab-1"] .rt5a-t{width:100%;border-collapse:collapse;font:500 .84rem var(--f-mono);min-width:480px}
+[id="05-lab-1"] .rt5a-t th,[id="05-lab-1"] .rt5a-t td{padding:3px 8px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+[id="05-lab-1"] .rt5a-t td.fijo{background:var(--c-enl-s);font-weight:700}
+[id="05-lab-1"] .rt5a-t td.ahora{background:var(--c-fis-s);font-weight:700}
+</style>
+<div class="opciones">
+  <label>Router de origen
+    <select id="rt5a-src"></select>
+  </label>
+  <label>Enlace
+    <select id="rt5a-enl"></select>
+  </label>
+  <label>Costo (km)
+    <input type="number" id="rt5a-w" min="1" max="30" step="1" value="3" style="width:5em">
+  </label>
+  <label style="flex-direction:row;display:flex;gap:6px;align-items:center"><input type="checkbox" id="rt5a-down"> enlace caído</label>
+</div>
+<div class="btns" role="group" aria-label="Controles">
+  <button type="button" id="rt5a-paso">Siguiente paso</button>
+  <button type="button" id="rt5a-todo">Hasta el final</button>
+  <button type="button" id="rt5a-ini">Reiniciar</button>
+  <button type="button" id="rt5a-orig">Restaurar la red original</button>
+</div>
+<svg class="rt5a-mapa" id="rt5a-svg" viewBox="0 0 740 470" role="img" aria-label="Mapa de ocho routers y catorce enlaces. Los nodos fijados por Dijkstra se pintan de verde y el árbol de caminos mínimos se dibuja con trazo grueso."></svg>
+<div style="overflow-x:auto"><table class="rt5a-t" aria-label="Estado de Dijkstra"><thead id="rt5a-th"></thead><tbody id="rt5a-tb"></tbody></table></div>
+<p class="hint">Haz clic en un enlace del mapa (o elígelo en la lista), cambia su costo o derríbalo, y mira cómo cambian el orden de fijación y el árbol. Con el origen R-P y los costos originales, el orden es P, C, M, B, V, D, R, E. Cuando dos routers empatan, Dijkstra fija primero el de letra menor.</p>
+<div class="readout texto" id="rt5a-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Ejecuta Dijkstra sobre la red troncal con unas pocas líneas de Python</h3></div><p>Con Python 3 (sin instalar nada) vas a calcular el árbol de caminos mínimos de <code>R-B</code> y comprobar el orden de fijación y la tabla de reenvío de la figura. Guarda el programa como <code>ospf_juguete.py</code>.</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import heapq</span>
+<span class="ln">ENLACES = [("C","P",3),("C","M",2),("C","V",4),("C","D",5),("P","M",4),("P","B",6),("M","V",3),</span>
+<span class="ln">           ("V","D",2),("V","R",4),("D","E",3),("R","E",5),("R","B",2),("E","B",6),("M","R",7)]</span>
+<span class="ln">vecinos = {}</span>
+<span class="ln">for a, b, km in ENLACES:</span>
+<span class="ln">    vecinos.setdefault(a, []).append((b, km))</span>
+<span class="ln">    vecinos.setdefault(b, []).append((a, km))</span>
+<span class="ln"></span>
+<span class="ln">def dijkstra(origen):</span>
+<span class="ln">    dist, primer_salto, orden = {origen: 0}, {}, []</span>
+<span class="ln">    cola = [(0, origen, None)]</span>
+<span class="ln">    while cola:</span>
+<span class="ln">        d, u, salto = heapq.heappop(cola)</span>
+<span class="ln">        if u in orden:</span>
+<span class="ln">            continue</span>
+<span class="ln">        orden.append(u)</span>
+<span class="ln">        if salto:</span>
+<span class="ln">            primer_salto[u] = salto</span>
+<span class="ln">        for v, km in vecinos[u]:</span>
+<span class="ln">            if v not in orden and d + km &lt; dist.get(v, 1e9):</span>
+<span class="ln">                dist[v] = d + km</span>
+<span class="ln">                heapq.heappush(cola, (d + km, v, salto or v))</span>
+<span class="ln">    return dist, primer_salto, orden</span>
+<span class="ln"></span>
+<span class="ln">origen = "B"</span>
+<span class="ln">dist, salto, orden = dijkstra(origen)</span>
+<span class="ln">print("orden:", " ".join(orden))</span>
+<span class="ln">for destino in orden[1:]:</span>
+<span class="ln">    print(f"{origen} -&gt; {destino}: {dist[destino]} km, por {salto[destino]}")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 29 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>python ospf_juguete.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>python3 ospf_juguete.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Cambia <code>origen = "B"</code> por <code>origen = "P"</code> y compara con el orden P, C, M, B, V, D, R, E del laboratorio.</span></li><li><span>Borra el enlace <code>("P","B",6)</code> de la lista y vuelve a correr con <code>origen = "B"</code>: la distancia a <code>C</code> debe pasar de 9 a 10.</span></li></ol><p><b>Qué observar:</b> el montículo elige a los empates por letra (la tupla <code>(distancia, nombre)</code> se ordena así), la misma regla del capítulo. Es el cálculo que cada router de estado de enlace repite cada vez que cambia el mapa, y tarda microsegundos con ocho routers.</p></div></section>
+<section><h2>Vector distancia: Bellman-Ford distribuido y asíncrono (RIP)</h2><div class="prose"><p>En un protocolo de <b>vector distancia</b> (<i>distance vector</i>) ningún router conoce el mapa. Cada uno mantiene una tabla con la distancia que cree tener a cada destino y el vecino por el que sale, y cada cierto tiempo manda esa tabla, su <b>vector</b>, a sus vecinos. Al recibir el vector de un vecino, un router aplica la ecuación de Bellman-Ford:</p><p>D(B→C) = mínimo sobre los vecinos v de [ costo(B, v) + D(v→C) ]</p><p>La figura calcula lo que <code>R-B</code> debería creer de la distancia a <code>R-C</code>. Sus tres vecinos le anuncian lo que ellos creen: <code>R-P</code> está a 3, <code>R-R</code> a 8 y <code>R-E</code> a 8. Sumados los costos de los enlaces hacia ellos (6, 2 y 6) da 9, 10 y 14. Gana <code>R-P</code>: 9 km, siguiente salto <code>R-P</code>.</p></div><figure class="fig fig-esquema" id="05-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:760px" role="img" aria-label="Cómo R-B calcula su distancia a R-C con vector distancia. Sus vecinos R-P, R-R y R-E le anuncian sus distancias a R-C: 3, 8 y 8. R-B suma el costo de cada enlace: 6 más 3 igual a 9, 2 más 8 igual a 10 y 6 más 8 igual a 14. Se queda con el mínimo, 9, y el siguiente salto es R-P. Si un vecino cambia su anuncio, R-B recalcula." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a5e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a5e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a5e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a5e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a5e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a5e-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >VECTOR DISTANCIA: R-B ELIGE EL MÍNIMO DE «COSTO DEL ENLACE + LO QUE DICE EL VECINO»</text>
+<rect x="330" y="170" width="140" height="70" rx="6" class="c-red" />
+<text x="400.0" y="202.0" class="t t-s t-b" text-anchor="middle" >R-B</text>
+<text x="400.0" y="216.0" class="t t-xs t-m" text-anchor="middle" >calcula D(C)</text>
+<rect x="40" y="45" width="130" height="50" rx="6" class="c-fis" />
+<text x="105.0" y="67.0" class="t t-s t-b" text-anchor="middle" >R-P</text>
+<text x="105.0" y="81.0" class="t t-xs t-m" text-anchor="middle" >mi distancia a R-C: 3</text>
+<line x1="172" y1="70" x2="326" y2="190.6" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a5e-enl)"/>
+<text x="250" y="131.5" class="t t-xs t-mono" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px">anuncio: C = 3</text>
+<rect x="520" y="45" width="200" height="50" rx="6" class="c-enl" />
+<text x="620" y="66" class="t t-s t-b t-mono" text-anchor="middle" >6 + 3 = 9</text>
+<text x="620" y="84" class="t t-xs t-m" text-anchor="middle" >enlace B–P cuesta 6</text>
+<line x1="474" y1="205" x2="516" y2="70" class="ln" style="stroke-width:1.2"/>
+<rect x="40" y="165" width="130" height="50" rx="6" class="c-fis" />
+<text x="105.0" y="187.0" class="t t-s t-b" text-anchor="middle" >R-R</text>
+<text x="105.0" y="201.0" class="t t-xs t-m" text-anchor="middle" >mi distancia a R-C: 8</text>
+<line x1="172" y1="190" x2="326" y2="205.0" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a5e-enl)"/>
+<text x="250" y="189.5" class="t t-xs t-mono" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px">anuncio: C = 8</text>
+<rect x="520" y="165" width="200" height="50" rx="6" class="caja" />
+<text x="620" y="186" class="t t-s t-b t-mono" text-anchor="middle" >2 + 8 = 10</text>
+<text x="620" y="204" class="t t-xs t-m" text-anchor="middle" >enlace B–R cuesta 2</text>
+<line x1="474" y1="205" x2="516" y2="190" class="ln" style="stroke-width:1.2"/>
+<rect x="40" y="285" width="130" height="50" rx="6" class="c-fis" />
+<text x="105.0" y="307.0" class="t t-s t-b" text-anchor="middle" >R-E</text>
+<text x="105.0" y="321.0" class="t t-xs t-m" text-anchor="middle" >mi distancia a R-C: 8</text>
+<line x1="172" y1="310" x2="326" y2="219.4" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a5e-enl)"/>
+<text x="250" y="273.5" class="t t-xs t-mono" text-anchor="middle" style="paint-order:stroke;stroke:var(--card);stroke-width:5px">anuncio: C = 8</text>
+<rect x="520" y="285" width="200" height="50" rx="6" class="caja" />
+<text x="620" y="306" class="t t-s t-b t-mono" text-anchor="middle" >6 + 8 = 14</text>
+<text x="620" y="324" class="t t-xs t-m" text-anchor="middle" >enlace B–E cuesta 6</text>
+<line x1="474" y1="205" x2="516" y2="310" class="ln" style="stroke-width:1.2"/>
+<text x="800" y="190" class="t t-s t-b" text-anchor="middle" >mínimo: 9</text>
+<text x="800" y="208" class="t t-s t-b" text-anchor="middle" >salto: R-P</text>
+<text x="30" y="400" class="t t-xs" text-anchor="start" >D(B→C) = min sobre vecinos v de { costo(B,v) + D(v→C) }. Cada router repite esto para cada destino cada vez que oye a un vecino.</text>
+<text x="30" y="418" class="t t-xs t-m" text-anchor="start" >RIP anuncia su tabla entera cada 30 s y mide la distancia en saltos (16 es infinito); aquí se usa el costo en km para compararlo con OSPF.</text>
+</svg></div><figcaption><b>Una actualización de vector distancia en <code>R-B</code>.</b> Los vecinos anuncian su distancia a <code>R-C</code> (3, 8 y 8). <code>R-B</code> le suma a cada una el costo del enlace que lo une con ese vecino y elige el mínimo: 9, por <code>R-P</code>. Repite este cálculo para cada destino cada vez que alguien le manda un vector. Nadie ve el mapa; cada uno confía en que su vecino sabe lo que dice.</figcaption></figure><div class="prose"><p>El algoritmo es <b>distribuido</b> (no hay ningún cálculo central) y <b>asíncrono</b> (cada router actúa cuando le llega algo, no todos a la vez). Y converge solo: los costos buenos se propagan un salto por actualización. Su exponente en la práctica es <b>RIP</b> (<i>Routing Information Protocol</i>, protocolo de información de enrutamiento; <a href="https://www.rfc-editor.org/rfc/rfc1058" target="_blank" rel="noopener">RFC 1058</a> de 1988 y RIP versión 2 en el <a href="https://www.rfc-editor.org/rfc/rfc2453" target="_blank" rel="noopener">RFC 2453</a>). RIP cuenta <b>saltos</b>, no kilómetros: cada enlace vale 1, el máximo útil es 15 y el valor 16 significa «inalcanzable». Los routers mandan su tabla entera cada 30 segundos, por <b>UDP</b> (<i>User Datagram Protocol</i>) al puerto 520. Es sencillo y no necesita una base de datos, pero el tamaño máximo de 15 saltos lo limita a redes pequeñas, y converge despacio.</p><p>Compara los dos enfoques:</p><div class="tbl"><table><thead><tr><th></th><th>Estado de enlace (OSPF, IS-IS)</th><th>Vector distancia (RIP)</th></tr></thead><tbody><tr><td>Qué comparten</td><td>el mapa: el estado de cada enlace</td><td>las conclusiones: la distancia a cada destino</td></tr><tr><td>Quién calcula</td><td>cada router, con Dijkstra y el mapa completo</td><td>cada router, con Bellman-Ford y lo que dicen los vecinos</td></tr><tr><td>Cuándo envía</td><td>cuando cambia algo, a todos los routers</td><td>cada 30 s, solo a los vecinos</td></tr><tr><td>Memoria</td><td>el mapa completo</td><td>una tabla de destinos</td></tr><tr><td>Convergencia</td><td>rápida: inundación y cálculo local</td><td>lenta, y con riesgo de bucles</td></tr><tr><td>Escala</td><td>cientos de routers por área</td><td>decenas</td></tr></tbody></table></div></div></section>
+<section><h2>La cuenta al infinito y sus remedios: horizonte dividido y envenenamiento en reversa</h2><div class="prose"><p>El vector distancia tiene un defecto de nacimiento: se cree las noticias buenas rápido y las malas despacio. Toma un trozo de la red, tres routers en fila: <code>R-P</code> — <code>R-B</code> — <code>R-R</code>, y un destino al lado de <code>R-R</code>. Todos tienen su ruta: <code>R-B</code> a 2 saltos y <code>R-P</code> a 3, pasando por <code>R-B</code>. Se corta el enlace B–R.</p><p><code>R-B</code> ya no tiene al destino. Pero su vecino <code>R-P</code> le dijo, hace unos segundos, «yo llego a 3 saltos». <code>R-B</code> no sabe que el camino de <code>R-P</code> pasa por él, así que concluye: «puedo llegar por <code>R-P</code>, a 4». Se lo anuncia a <code>R-P</code>, que ve que su siguiente salto subió a 4 y se corrige a 5; <code>R-B</code> oye 5 y sube a 6, y así sucesivamente. Cada uno aumenta la distancia al destino que ya no existe, y los paquetes rebotan entre los dos hasta que el TTL (<i>Time To Live</i>, el contador de saltos que descarta los paquetes viejos) se agota. Solo termina cuando la distancia llega al «infinito» que el protocolo definió: 16. Esta es la <b>cuenta al infinito</b> (<i>count to infinity</i>).</p><p>Corrimos la simulación de este trozo (la puedes repetir en el laboratorio). Sin ningún remedio, el valor de las dos distancias sube de a 2 cada dos rondas y alcanza 16 en la ronda 14. Con RIP, a 30 segundos por ronda, son unos siete minutos de bucle.</p></div><figure class="fig fig-comparacion" id="05-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:760px" role="img" aria-label="Gráfica de la distancia anunciada a R-R de los routers R-P y R-B tras caerse el enlace B-R, ronda por ronda. Sin horizonte dividido, las dos distancias suben de a 2 cada dos rondas hasta llegar a 16, que significa infinito, en la ronda 13. Con horizonte dividido, R-B declara el destino inalcanzable en la ronda 1 y R-P en la 2." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a5f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a5f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a5f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a5f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a5f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a5f-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >CUENTA AL INFINITO EN EL TROZO P–B–R: DISTANCIA A R-R EN CADA RONDA (INFINITO = 16)</text>
+<line x1="70" y1="350" x2="850" y2="350" class="ln"/><line x1="70" y1="50" x2="70" y2="350" class="ln"/>
+<text x="62" y="354.0" class="t t-xs t-m" text-anchor="end" >0</text>
+<line x1="70" y1="350.0" x2="850" y2="350.0" class="ln ln-d" style="opacity:.35"/>
+<text x="62" y="283.4117647058823" class="t t-xs t-m" text-anchor="end" >4</text>
+<line x1="70" y1="279.4117647058823" x2="850" y2="279.4117647058823" class="ln ln-d" style="opacity:.35"/>
+<text x="62" y="212.8235294117647" class="t t-xs t-m" text-anchor="end" >8</text>
+<line x1="70" y1="208.8235294117647" x2="850" y2="208.8235294117647" class="ln ln-d" style="opacity:.35"/>
+<text x="62" y="142.23529411764707" class="t t-xs t-m" text-anchor="end" >12</text>
+<line x1="70" y1="138.23529411764707" x2="850" y2="138.23529411764707" class="ln ln-d" style="opacity:.35"/>
+<text x="62" y="71.64705882352939" class="t t-xs t-m" text-anchor="end" >16</text>
+<line x1="70" y1="67.64705882352939" x2="850" y2="67.64705882352939" class="ln ln-d" style="opacity:.35"/>
+<text x="70.0" y="368" class="t t-xs t-m" text-anchor="middle" >0</text>
+<text x="181.42857142857144" y="368" class="t t-xs t-m" text-anchor="middle" >2</text>
+<text x="292.8571428571429" y="368" class="t t-xs t-m" text-anchor="middle" >4</text>
+<text x="404.2857142857143" y="368" class="t t-xs t-m" text-anchor="middle" >6</text>
+<text x="515.7142857142858" y="368" class="t t-xs t-m" text-anchor="middle" >8</text>
+<text x="627.1428571428571" y="368" class="t t-xs t-m" text-anchor="middle" >10</text>
+<text x="738.5714285714286" y="368" class="t t-xs t-m" text-anchor="middle" >12</text>
+<text x="850.0" y="368" class="t t-xs t-m" text-anchor="middle" >14</text>
+<text x="460.0" y="388" class="t t-xs t-m" text-anchor="middle" >ronda</text>
+<polyline points="70.0,297.1 125.7,297.1 181.4,261.8 237.1,261.8 292.9,226.5 348.6,226.5 404.3,191.2 460.0,191.2 515.7,155.9 571.4,155.9 627.1,120.6 682.9,120.6 738.6,85.3 794.3,85.3 850.0,67.6" fill="none" class="s-red" style="stroke-width:2.4;fill:none;"/>
+<polyline points="70.0,314.7 125.7,279.4 181.4,279.4 237.1,244.1 292.9,244.1 348.6,208.8 404.3,208.8 460.0,173.5 515.7,173.5 571.4,138.2 627.1,138.2 682.9,102.9 738.6,102.9 794.3,67.6 850.0,67.6" fill="none" class="s-apl" style="stroke-width:2.4;fill:none;"/>
+<polyline points="70.0,297.1 125.7,297.1 181.4,67.6 237.1,67.6 292.9,67.6 348.6,67.6 404.3,67.6 460.0,67.6 515.7,67.6 571.4,67.6 627.1,67.6 682.9,67.6 738.6,67.6 794.3,67.6 850.0,67.6" fill="none" class="s-enl" style="stroke-width:2.4;fill:none;"/>
+<text x="844" y="61.64705882352939" class="t t-xs t-b" text-anchor="end" >infinito = 16</text>
+<line x1="80" y1="392" x2="110" y2="392" class="ln s-red" style="stroke-width:3"/>
+<text x="118" y="396" class="t t-xs" text-anchor="start" >R-P sin horizonte dividido</text>
+<line x1="80" y1="408" x2="110" y2="408" class="ln s-apl" style="stroke-width:3"/>
+<text x="118" y="412" class="t t-xs" text-anchor="start" >R-B sin horizonte dividido</text>
+<line x1="80" y1="424" x2="110" y2="424" class="ln s-enl" style="stroke-width:3"/>
+<text x="118" y="428" class="t t-xs" text-anchor="start" >con horizonte dividido (R-P; R-B ya es 16 en la ronda 1)</text>
+</svg></div><figcaption><b>La cuenta al infinito en el trozo P–B–R.</b> Eje horizontal: las rondas de intercambio de vectores tras cortar B–R. Eje vertical: la distancia que anuncia cada router al destino. Sin remedios (rojo y rosa), las dos distancias suben en escalera hasta el infinito, 16. Con horizonte dividido (verde), <code>R-B</code> declara el destino inalcanzable en la ronda 1 y <code>R-P</code> en la 2. Los datos salen de una simulación en la que todos los routers se actualizan a la vez en cada ronda.</figcaption></figure><div class="prose"><p>Los remedios clásicos, que el <a href="https://www.rfc-editor.org/rfc/rfc1058" target="_blank" rel="noopener">RFC 1058</a> ya incluía:</p><ul><li><b>Valor de infinito pequeño.</b> Si 16 es «infinito», la cuenta es corta. Pero también limita la red: ninguna ruta puede tener más de 15 saltos.</li><li><b>Horizonte dividido</b> (<i>split horizon</i>). Un router no anuncia a un vecino las rutas que aprendió de ese mismo vecino. Aquí, <code>R-P</code> no le dice a <code>R-B</code> que llega al destino, porque <code>R-P</code> llega <i>a través de</i> <code>R-B</code>. Sin esa mentira, <code>R-B</code> no tiene a quién creerle y declara el destino inalcanzable al instante.</li><li><b>Envenenamiento en reversa</b> (<i>poisoned reverse</i>). Variante del anterior: en lugar de callar, <code>R-P</code> le anuncia a <code>R-B</code> «distancia 16» para esas rutas. Es más explícito: el vecino no deduce la mala noticia del silencio, la recibe escrita.</li><li><b>Actualizaciones disparadas</b> (<i>triggered updates</i>): anunciar un cambio apenas se detecta, sin esperar los 30 segundos.</li><li><b>Retención</b> (<i>hold-down</i>): después de que una ruta se declara caída, se ignoran por un tiempo las noticias que dicen que existe.</li></ul><p>Estos remedios no son perfectos. Con tres routers que forman un ciclo (el triángulo <code>R-C</code>, <code>R-P</code> y <code>R-M</code>, con una oficina cliente detrás de <code>R-M</code>), el horizonte dividido, incluso con envenenamiento, no impide que una ruta fantasma dé vueltas por los tres routers, apareciendo y desapareciendo en cada ronda mientras la distancia sube hasta el infinito. El laboratorio lo muestra como una ola. De ahí viene la lección: el vector distancia puro es frágil, y por eso las redes grandes usan estado de enlace. Hay un tercer camino, el <b>vector de caminos</b> (<i>path vector</i>) de BGP, que lleva en cada anuncio la lista completa de routers que atraviesa y evita el problema de raíz, como verás en el capítulo 6.</p></div><div class="lab" id="05-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Vector distancia: corta un enlace y mira la cuenta al infinito ronda por ronda; activa el horizonte dividido y compara</h3></div><p class="hint">Elige la línea de tres routers y deja el remedio en «Ninguno»: mira las distancias subir hasta 16. Cambia a horizonte dividido y a envenenamiento y compara las rondas. Baja el valor de «infinito» y observa cómo se acorta la cuenta. Después elige el triángulo: el horizonte dividido ya no basta.</p><style>
+[id="05-lab-2"] .rt5b-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;min-width:560px}
+[id="05-lab-2"] .rt5b-svg text{font-family:var(--f-display);fill:var(--ink)}
+[id="05-lab-2"] .rt5b-svg .ej{stroke:var(--line);stroke-width:1}
+[id="05-lab-2"] .rt5b-svg .lg{fill:none;stroke-width:2.6}
+[id="05-lab-2"] .rt5b-t{width:100%;border-collapse:collapse;font:500 .82rem var(--f-mono);min-width:420px}
+[id="05-lab-2"] .rt5b-t th,[id="05-lab-2"] .rt5b-t td{padding:3px 8px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+[id="05-lab-2"] .rt5b-t tr.act td{background:var(--c-fis-s);font-weight:700}
+[id="05-lab-2"] .rt5b-t td.inf{color:var(--muted)}
+[id="05-lab-2"] .rt5b-t td.lazo{color:var(--warm);font-weight:700}
+</style>
+<div class="opciones">
+  <label>Red
+    <select id="rt5b-top">
+      <option value="linea">Línea R-P — R-B — R-R (destino detrás de R-R; se corta B–R)</option>
+      <option value="tri">Triángulo R-C, R-P, R-M (destino detrás de R-M; se corta ese enlace)</option>
+    </select>
+  </label>
+  <label>Remedio
+    <select id="rt5b-modo">
+      <option value="nada">Ninguno (vector distancia puro)</option>
+      <option value="sh">Horizonte dividido</option>
+      <option value="pr">Horizonte dividido con envenenamiento en reversa</option>
+    </select>
+  </label>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="rt5b-inf">Valor de «infinito»</label><output id="rt5b-inf-o"></output><input type="range" id="rt5b-inf" min="4" max="32" step="1" value="16"></div>
+  <div class="ctl"><label for="rt5b-r">Ronda mostrada</label><output id="rt5b-r-o"></output><input type="range" id="rt5b-r" min="0" max="1" step="1" value="0"></div>
+</div>
+<div style="overflow-x:auto"><svg class="rt5b-svg" id="rt5b-svg" viewBox="0 0 760 250" role="img" aria-label="Gráfica de la distancia anunciada al destino de cada router en cada ronda, tras el corte del enlace. La línea horizontal superior es el valor de infinito."></svg></div>
+<div style="overflow-x:auto"><table class="rt5b-t" aria-label="Distancias por ronda"><thead id="rt5b-th"></thead><tbody id="rt5b-tb"></tbody></table></div>
+<p class="hint">Cada ronda es un intercambio de vectores entre vecinos (en RIP, cada 30 s). Cada router suma 1 salto al valor que oye. Los valores son saltos al destino; «∞» es el valor de infinito elegido (en RIP, 16). La fila resaltada es la ronda mostrada y «lazo» marca que los siguientes saltos se apuntan en círculo.</p>
+<div class="readout texto" id="rt5b-out" aria-live="polite"></div></div></section>
+<section><h2>Convergencia, bucles transitorios y oscilaciones con costos que dependen de la carga</h2><div class="prose"><p>La <b>convergencia</b> (<i>convergence</i>) es el tiempo que pasa entre un cambio en la red y el momento en que todos los routers vuelven a tener tablas coherentes. Mientras tanto hay un riesgo, el <b>bucle transitorio</b> (<i>transient loop</i>, o microbucle): como cada router recalcula en un instante distinto, durante unos milisegundos <code>R-P</code> puede creer que debe mandar a <code>R-C</code> por <code>R-B</code> mientras <code>R-B</code> todavía cree que la salida es <code>R-P</code>. Un paquete rebota entre los dos hasta que el TTL lo mata. En estado de enlace, la convergencia es del orden de cientos de milisegundos si se detecta rápido la falla, o de segundos si no. Las redes de operadores la mejoran con <b>rutas alternas precalculadas</b> (<i>fast reroute</i>, <a href="https://www.rfc-editor.org/rfc/rfc5286" target="_blank" rel="noopener">RFC 5286</a>): cada router calcula de antemano por dónde saldría si falla su siguiente salto principal, y lo cambia en milisegundos sin esperar al protocolo.</p><p>Hay una causa de inestabilidad más sutil: los costos que dependen de la <b>carga</b>. Se podría pensar que un buen costo es el retardo medido: si un enlace se llena, su costo sube y el tráfico se desvía hacia otro. La <b>ARPANET</b> (<i>Advanced Research Projects Agency Network</i>, la red de la agencia de investigación avanzada del gobierno de EE. UU.), antecesora de Internet, lo intentó. Su primer protocolo (1969) era de vector distancia con la longitud de la cola como métrica; en 1979 pasó a estado de enlace con retardo medido. El resultado fue una <b>oscilación</b>: si dos caminos paralelos son parecidos, todo el tráfico se desvía al camino que parece libre, lo satura, su costo sube, y todo el tráfico se desvía de vuelta al primero, y así indefinidamente. La métrica se tuvo que amortiguar en 1989. Hoy los IGP usan costos estáticos (la capacidad del enlace, o los kilómetros de nuestro ejemplo), y la ingeniería de tráfico (qué ruta usa cada flujo) se resuelve con otras herramientas, como las de la <a href="https://aaramirez.github.io/telco/26-calidad-de-servicio.html" target="_blank" rel="noopener">calidad de servicio de Cómo funciona un telco</a> y el capítulo 13.</p><p>La relación entre el tiempo de cálculo y el tamaño de la red también tiene un límite. Con 8 routers, el cálculo de Dijkstra es instantáneo. Con miles de routers y cambios frecuentes, cada router recalcularía sin parar. Los protocolos reales <b>frenan</b> el cálculo del camino más corto (<i>SPF throttling</i>; <b>SPF</b>, <i>Shortest Path First</i>, es el nombre que OSPF da a Dijkstra): esperan unas decenas de milisegundos tras el primer aviso, por si llegan más, y aumentan la espera si los cambios continúan.</p></div></section>
+<section><h2>Jerarquía: áreas y por qué una sola red plana no escala</h2><div class="prose"><p>En una red plana, cada LSA llega a todos los routers y cada cambio obliga a todos a recalcular. Si la red tiene 8 routers no importa; con 800, un enlace inestable en un barrio molesta a toda la ciudad. La solución es la <b>jerarquía</b>: OSPF divide la red en <b>áreas</b> (<i>areas</i>). Un área es un conjunto de routers que comparten un mapa detallado. Los LSA solo se inundan dentro de su área. Un <b>área troncal</b> (el área 0) conecta a todas las demás, y los routers que tocan dos áreas, los <b>ABR</b> (<i>Area Border Routers</i>, routers de frontera de área), resumen: le dicen al área 0 «los prefijos de mi área están a tal costo» sin revelar sus enlaces internos.</p></div><figure class="fig fig-esquema" id="05-diagrama-7"><div class="lienzo"><svg viewBox="0 0 960 480" style="min-width:900px" role="img" aria-label="La red troncal dividida en dos áreas OSPF. El área 0, el troncal, tiene R-C, R-P, R-M, R-V y R-D. El área 1 tiene R-E, R-R y R-B. Los routers de frontera entre áreas son R-D, R-V, R-M y R-P. Dentro de cada área, los routers comparten el mapa completo; entre áreas solo se intercambian resúmenes de prefijos y distancias." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a5g-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a5g-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a5g-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a5g-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a5g-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a5g-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >JERARQUÍA: UN ÁREA TRONCAL Y OTRA, UNIDAS POR ROUTERS DE FRONTERA (ABR)</text>
+<rect x="46" y="70" width="330" height="390" rx="18" class="c-red" style="opacity:.35"/>
+<rect x="410" y="85" width="290" height="380" rx="18" class="c-enl" style="opacity:.35"/>
+<text x="60" y="92" class="t t-s t-b" text-anchor="start" >Área 0 (troncal)</text>
+<text x="425" y="108" class="t t-s t-b" text-anchor="start" >Área 1</text>
+<line x1="180" y1="280" x2="140" y2="120" class="ln" style="stroke-width:1.4"/>
+<rect x="149.0" y="191.0" width="22" height="18" rx="4" class="caja" />
+<text x="160.0" y="204.0" class="t t-xs t-b" text-anchor="middle" >3</text>
+<line x1="180" y1="280" x2="340" y2="180" class="ln" style="stroke-width:1.4"/>
+<rect x="249.0" y="221.0" width="22" height="18" rx="4" class="caja" />
+<text x="260.0" y="234.0" class="t t-xs t-b" text-anchor="middle" >2</text>
+<line x1="180" y1="280" x2="340" y2="340" class="ln" style="stroke-width:1.4"/>
+<rect x="249.0" y="301.0" width="22" height="18" rx="4" class="caja" />
+<text x="260.0" y="314.0" class="t t-xs t-b" text-anchor="middle" >4</text>
+<line x1="180" y1="280" x2="220" y2="440" class="ln" style="stroke-width:1.4"/>
+<rect x="189.0" y="351.0" width="22" height="18" rx="4" class="caja" />
+<text x="200.0" y="364.0" class="t t-xs t-b" text-anchor="middle" >5</text>
+<line x1="140" y1="120" x2="340" y2="180" class="ln" style="stroke-width:1.4"/>
+<rect x="229.0" y="141.0" width="22" height="18" rx="4" class="caja" />
+<text x="240.0" y="154.0" class="t t-xs t-b" text-anchor="middle" >4</text>
+<line x1="140" y1="120" x2="660" y2="120" class="ln ln-d" style="stroke-width:1.8"/>
+<rect x="389.0" y="111.0" width="22" height="18" rx="4" class="caja" />
+<text x="400.0" y="124.0" class="t t-xs t-b" text-anchor="middle" >6</text>
+<line x1="340" y1="180" x2="340" y2="340" class="ln" style="stroke-width:1.4"/>
+<rect x="329.0" y="251.0" width="22" height="18" rx="4" class="caja" />
+<text x="340.0" y="264.0" class="t t-xs t-b" text-anchor="middle" >3</text>
+<line x1="340" y1="340" x2="220" y2="440" class="ln" style="stroke-width:1.4"/>
+<rect x="269.0" y="381.0" width="22" height="18" rx="4" class="caja" />
+<text x="280.0" y="394.0" class="t t-xs t-b" text-anchor="middle" >2</text>
+<line x1="340" y1="340" x2="520" y2="260" class="ln ln-d" style="stroke-width:1.8"/>
+<rect x="419.0" y="291.0" width="22" height="18" rx="4" class="caja" />
+<text x="430.0" y="304.0" class="t t-xs t-b" text-anchor="middle" >4</text>
+<line x1="220" y1="440" x2="540" y2="440" class="ln ln-d" style="stroke-width:1.8"/>
+<rect x="369.0" y="431.0" width="22" height="18" rx="4" class="caja" />
+<text x="380.0" y="444.0" class="t t-xs t-b" text-anchor="middle" >3</text>
+<line x1="520" y1="260" x2="540" y2="440" class="ln" style="stroke-width:1.4"/>
+<rect x="519.0" y="341.0" width="22" height="18" rx="4" class="caja" />
+<text x="530.0" y="354.0" class="t t-xs t-b" text-anchor="middle" >5</text>
+<line x1="520" y1="260" x2="660" y2="120" class="ln" style="stroke-width:1.4"/>
+<rect x="579.0" y="181.0" width="22" height="18" rx="4" class="caja" />
+<text x="590.0" y="194.0" class="t t-xs t-b" text-anchor="middle" >2</text>
+<line x1="540" y1="440" x2="660" y2="120" class="ln" style="stroke-width:1.4"/>
+<rect x="589.0" y="271.0" width="22" height="18" rx="4" class="caja" />
+<text x="600.0" y="284.0" class="t t-xs t-b" text-anchor="middle" >6</text>
+<line x1="340" y1="180" x2="520" y2="260" class="ln ln-d" style="stroke-width:1.8"/>
+<rect x="419.0" y="211.0" width="22" height="18" rx="4" class="caja" />
+<text x="430.0" y="224.0" class="t t-xs t-b" text-anchor="middle" >7</text>
+<rect x="116" y="103" width="48" height="34" rx="8" class="c-fis" />
+<text x="140" y="118" class="t t-s t-b" text-anchor="middle" >R-P</text>
+<text x="140" y="132" class="t t-xs t-m" text-anchor="middle" >ABR</text>
+<rect x="316" y="163" width="48" height="34" rx="8" class="c-fis" />
+<text x="340" y="178" class="t t-s t-b" text-anchor="middle" >R-M</text>
+<text x="340" y="192" class="t t-xs t-m" text-anchor="middle" >ABR</text>
+<rect x="636" y="103" width="48" height="34" rx="8" class="c-enl" />
+<text x="660" y="118" class="t t-s t-b" text-anchor="middle" >R-B</text>
+<text x="660" y="132" class="t t-xs t-m" text-anchor="middle" >interno</text>
+<rect x="496" y="243" width="48" height="34" rx="8" class="c-enl" />
+<text x="520" y="258" class="t t-s t-b" text-anchor="middle" >R-R</text>
+<text x="520" y="272" class="t t-xs t-m" text-anchor="middle" >interno</text>
+<rect x="156" y="263" width="48" height="34" rx="8" class="c-red" />
+<text x="180" y="278" class="t t-s t-b" text-anchor="middle" >R-C</text>
+<text x="180" y="292" class="t t-xs t-m" text-anchor="middle" >interno</text>
+<rect x="316" y="323" width="48" height="34" rx="8" class="c-fis" />
+<text x="340" y="338" class="t t-s t-b" text-anchor="middle" >R-V</text>
+<text x="340" y="352" class="t t-xs t-m" text-anchor="middle" >ABR</text>
+<rect x="196" y="423" width="48" height="34" rx="8" class="c-fis" />
+<text x="220" y="438" class="t t-s t-b" text-anchor="middle" >R-D</text>
+<text x="220" y="452" class="t t-xs t-m" text-anchor="middle" >ABR</text>
+<rect x="516" y="423" width="48" height="34" rx="8" class="c-enl" />
+<text x="540" y="438" class="t t-s t-b" text-anchor="middle" >R-E</text>
+<text x="540" y="452" class="t t-xs t-m" text-anchor="middle" >interno</text>
+<text x="740" y="120" class="t t-s t-b" text-anchor="start" >Qué cambia con las áreas</text>
+<text x="740" y="144" class="t t-xs" text-anchor="start" >Los anuncios de enlace se inundan</text>
+<text x="740" y="162" class="t t-xs" text-anchor="start" >solo dentro de su área.</text>
+<text x="740" y="180" class="t t-xs" text-anchor="start" >Un ABR resume su área hacia las otras:</text>
+<text x="740" y="198" class="t t-xs" text-anchor="start" >«R-E, R-R y R-B están a tal costo».</text>
+<text x="740" y="216" class="t t-xs" text-anchor="start" >Dijkstra corre por área: un enlace</text>
+<text x="740" y="234" class="t t-xs" text-anchor="start" >inestable del área 1 lo recalculan</text>
+<text x="740" y="252" class="t t-xs" text-anchor="start" >sus tres routers y los ABR, no R-C</text>
+<text x="740" y="270" class="t t-xs" text-anchor="start" >ni el resto del área 0.</text>
+<text x="740" y="288" class="t t-xs" text-anchor="start" >Naranja: ABR (router de frontera).</text>
+</svg></div><figcaption><b>La red troncal dividida en dos áreas.</b> El área 0 (troncal) reúne a <code>R-C</code>, <code>R-P</code>, <code>R-M</code>, <code>R-V</code> y <code>R-D</code>; el área 1, a <code>R-E</code>, <code>R-R</code> y <code>R-B</code>. Los cuatro routers naranja son ABR: tienen enlaces en ambas áreas. Hacia el área troncal, los anuncios del área 1 se resumen; hacia el área 1, los del troncal. Un enlace inestable entre <code>R-R</code> y <code>R-B</code> lo recalculan los tres routers del área 1 y los ABR, pero no <code>R-C</code> ni el resto del área 0.</figcaption></figure><div class="prose"><p>El precio de la jerarquía es perder exactitud: con resúmenes, un router ya no conoce el camino óptimo exacto hacia un destino de otra área, solo la distancia hasta el ABR más el costo que este anuncia. Se sacrifica un poco de optimalidad por escala y estabilidad. IS-IS usa la misma idea con dos niveles. Y la jerarquía llega a su extremo en Internet: dentro de cada sistema autónomo (cada red administrada por una organización) corre un IGP como los de este capítulo, y entre sistemas autónomos corre BGP, el del capítulo 6. Dos niveles de enrutamiento, cada uno con su problema.</p></div><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar de la región sufría cada cierto tiempo «parpadeos» de unos segundos en una zona entera, sin que ninguna fibra se cortara. El registro del router mostraba que un enlace entre dos barrios subía y bajaba cada pocos segundos por un conector sucio: cada vez, el protocolo de estado de enlace lo anunciaba, toda la red recalculaba y los clientes del barrio perdían paquetes unos instantes. Mientras se reponía el conector, el equipo configuró un retardo antes de reanunciar un enlace que acababa de caer, de modo que no volviera a la base de datos hasta ser estable. Más adelante dividieron la red en áreas, para que un enlace así solo molestara a su propia área.</p></div><div class="ml"><b>En la práctica</b><p><b>Un enlace inestable es peor que un enlace caído.</b> Un enlace caído obliga a recalcular una vez; uno que parpadea obliga a recalcular sin parar y a veces provoca bucles transitorios. En un IGP real conviene tener detección rápida de fallas (BFD), amortiguación de enlaces que oscilan, costos que reflejen la capacidad y áreas desde que la red pase de unas decenas de routers. Y los costos se cambian con cuidado: mover el costo de un solo enlace puede cambiar el camino de miles de flujos a la vez.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Estado de enlace <b>comparte el mapa y cada router calcula</b>; vector distancia <b>comparte las conclusiones y cada router confía en sus vecinos</b>. El primero converge rápido y de forma coherente, a costa de inundar el mapa y guardarlo entero; el segundo es más simple, pero cree las malas noticias despacio y puede contar hasta el infinito. Por eso las redes troncales usan OSPF o IS-IS, con áreas para que la red crezca, y el vector distancia puro (RIP) queda para redes pequeñas.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué es lo que comparten los routers en cada familia de protocolos?</summary><p>En estado de enlace comparten el estado de sus enlaces, es decir, el mapa, y cada uno corre Dijkstra. En vector distancia comparten sus tablas de distancias a cada destino, y cada router las combina con Bellman-Ford.</p></details><details><summary>Desde <code>R-B</code>, ¿cuál es el costo y el siguiente salto hacia <code>R-C</code> y cuál sería si cae el enlace P–B?</summary><p>Hacia <code>R-C</code> cuesta 9 km por <code>R-P</code> (B–P–C, 6 + 3). Si cae P–B, el camino es B–R–V–C, de 2 + 4 + 4 = 10 km, y el siguiente salto pasa a ser <code>R-R</code>.</p></details><details><summary>¿Por qué Dijkstra necesita que los costos sean positivos?</summary><p>Porque fija el router con menor distancia tentativa y da por hecho que no puede mejorar pasando por otro. Con un costo negativo, un camino más largo podría terminar siendo más corto, y esa suposición falla.</p></details><details><summary>En el trozo P–B–R se corta B–R. Sin remedios, ¿por qué <code>R-B</code> no declara de inmediato el destino inalcanzable?</summary><p>Porque <code>R-P</code> le dijo que llegaba al destino a 3 saltos y <code>R-B</code> no sabe que ese camino pasa por él. Cree que puede llegar por <code>R-P</code> a 4, y ambos suben la distancia en cada ronda hasta el infinito.</p></details><details><summary>¿Qué hace el horizonte dividido y por qué no basta en un triángulo?</summary><p>No anuncia a un vecino las rutas aprendidas de él, lo que evita bucles de dos routers. En un triángulo, la ruta fantasma puede pasar de un router al siguiente por un camino que la regla no prohíbe, y da vueltas al ciclo hasta llegar al infinito.</p></details><details><summary>¿Para qué sirven las áreas de OSPF?</summary><p>Limitan hasta dónde se inundan los anuncios y dónde se corre Dijkstra, de modo que un cambio en un área solo lo recalculan los routers de esa área y los ABR, no el resto de la red. Se resumen las rutas entre áreas a costa de algo de exactitud.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el algoritmo DUAL de EIGRP y cómo garantiza rutas sin bucles sin conocer el mapa completo?<small>Pista: busca «DUAL diffusing update algorithm Garcia-Luna-Aceves» y «EIGRP feasibility condition».</small></li><li>¿Qué es una designación de router (DR y BDR) en OSPF y qué problema resuelve en una red Ethernet con muchos routers?<small>Pista: busca «OSPF designated router broadcast network».</small></li><li>¿Cómo se identifica un router en IS-IS (el NET) y por qué IS-IS puede formar vecinos sin usar direcciones IP?<small>Pista: busca «IS-IS NET NSAP address format» y «ISO 10589».</small></li><li>¿Qué es el enrutamiento por segmentos (<i>segment routing</i>) y qué cambia respecto del IGP clásico?<small>Pista: busca «segment routing SR-MPLS IS-IS extensions».</small></li><li>¿Cómo evita OSPF aceptar un anuncio falso de un router que no es el que dice ser (autenticación de los LSA)?<small>Pista: busca «OSPF authentication <a href="https://www.rfc-editor.org/rfc/rfc7474" target="_blank" rel="noopener">RFC 7474</a>».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc2328" target="_blank" rel="noopener">RFC 2328, OSPF Version 2 <small>la especificación de OSPF, con su máquina de estados de vecinos, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc1058" target="_blank" rel="noopener">RFC 1058, Routing Information Protocol <small>RIP original, con el horizonte dividido y el envenenamiento en reversa, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc5286" target="_blank" rel="noopener">RFC 5286, Basic Specification for IP Fast Reroute <small>las alternativas libres de bucles, en inglés</small></a><a class="vid" href="https://book.systemsapproach.org/internetworking/routing.html" target="_blank" rel="noopener">Computer Networks: A Systems Approach, «Routing» <small>Peterson y Davie, abierto, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="05-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const NN=['C','P','M','V','D','R','E','B'];
+const NOM={C:'R-C',P:'R-P',M:'R-M',V:'R-V',D:'R-D',R:'R-R',E:'R-E',B:'R-B'};
+const POS={P:[90,70],M:[290,130],B:[610,70],R:[470,210],C:[130,230],V:[290,290],D:[170,390],E:[490,390]};
+const ORIG=[['C','P',3],['C','M',2],['C','V',4],['C','D',5],['P','M',4],['P','B',6],['M','V',3],['V','D',2],['V','R',4],['D','E',3],['R','E',5],['R','B',2],['E','B',6],['M','R',7]];
+let E=ORIG.map(e=>({a:e[0],b:e[1],w:e[2],down:false}));
+let paso=0,sel=0;
+const NS='http://www.w3.org/2000/svg';
+function mk(t,at,p){const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);if(p)p.appendChild(e);return e;}
+function sim(src){
+  const INF=1e9,d={},pv={};NN.forEach(n=>{d[n]=INF;});d[src]=0;const done=[],snaps=[];
+  snaps.push({u:null,d:Object.assign({},d),pv:Object.assign({},pv),done:[]});
+  while(done.length<8){
+    let u=null;NN.slice().sort().forEach(n=>{if(done.indexOf(n)<0&&d[n]<INF&&(u===null||d[n]<d[u]))u=n;});
+    if(u===null)break;
+    done.push(u);
+    E.forEach(e=>{if(e.down)return;let v=null;if(e.a===u)v=e.b;else if(e.b===u)v=e.a;if(v===null||done.indexOf(v)>=0)return;
+      const nd=d[u]+e.w;if(nd<d[v]||(nd===d[v]&&u<pv[v])){d[v]=nd;pv[v]=u;}});
+    snaps.push({u:u,d:Object.assign({},d),pv:Object.assign({},pv),done:done.slice()});
+  }
+  return snaps;
+}
+function salto(pv,src,n){let x=n;while(pv[x]!==src)x=pv[x];return x;}
+function dibujar(){
+  const src=$('#rt5a-src').value,S=sim(src);
+  if(paso>S.length-1)paso=S.length-1;
+  const sn=S[paso],fin=S[S.length-1];
+  const svg=$('#rt5a-svg');svg.innerHTML='';
+  const arbol={};if(paso>0)sn.done.forEach(n=>{if(n!==src)arbol[sn.pv[n]+'-'+n]=1;});
+  E.forEach((e,i)=>{
+    const [x1,y1]=POS[e.a],[x2,y2]=POS[e.b];const ox=40,oy=30;
+    const cl=['e'];if(arbol[e.a+'-'+e.b]||arbol[e.b+'-'+e.a])cl.push('arbol');if(i===sel)cl.push('sel');if(e.down)cl.push('caido');
+    mk('line',{x1:x1+ox,y1:y1+oy,x2:x2+ox,y2:y2+oy,class:cl.join(' ')},svg);
+    const h=mk('line',{x1:x1+ox,y1:y1+oy,x2:x2+ox,y2:y2+oy,class:'eh'},svg);h.addEventListener('click',()=>{sel=i;sync();});
+    const mx=(x1+x2)/2+ox,my=(y1+y2)/2+oy;
+    mk('rect',{x:mx-13,y:my-9,width:26,height:18,rx:4,class:'cb'},svg);
+    const t=mk('text',{x:mx,y:my+4,'text-anchor':'middle',class:'c'},svg);t.textContent=e.down?'×':e.w;
+  });
+  NN.forEach(n=>{
+    const g=mk('g',{class:'n'+(sn.done.indexOf(n)>=0?' fijo':'')+(sn.u===n?' ahora':'')+(n===src?' origen':'')+((sn.done.indexOf(n)<0&&sn.d[n]<1e9)?' front':'')},svg);
+    const [x,y]=POS[n];const ox=40,oy=30;
+    mk('rect',{x:x+ox-28,y:y+oy-19,width:56,height:38,rx:9},g);
+    const t=mk('text',{x:x+ox,y:y+oy-3,'text-anchor':'middle','font-size':'13','font-weight':'700'},g);t.textContent=NOM[n];
+    const t2=mk('text',{x:x+ox,y:y+oy+12,'text-anchor':'middle','font-size':'11','font-family':'monospace'},g);t2.textContent=sn.d[n]<1e9?(n===src?'0':sn.d[n]+' km'):'∞';
+  });
+  const o=NN.slice().sort();
+  $('#rt5a-th').innerHTML='<tr><th>Paso '+paso+'</th>'+o.map(n=>'<th>'+NOM[n]+'</th>').join('')+'</tr>';
+  let h='';
+  S.slice(0,paso+1).forEach((s,k)=>{
+    h+='<tr><td>'+(k===0?'inicio':'fija '+NOM[s.u])+'</td>'+o.map(n=>{
+      const f=s.done.indexOf(n)>=0,v=s.d[n]<1e9?(n===src?'0':s.d[n]+' vía '+s.pv[n]):'∞';
+      return '<td class="'+(s.u===n?'ahora':(f&&k===paso?'fijo':''))+'">'+v+'</td>';}).join('')+'</tr>';
+  });
+  $('#rt5a-tb').innerHTML=h;
+  const orden=fin.done.map(n=>n+(n===src?'':fin.d[n])).join(' ');
+  let m;
+  if(paso<S.length-1){
+    m=paso===0?'El origen vale 0 y los demás ∞. Pulsa «Siguiente paso»: Dijkstra fijará el router con la menor distancia y relajará sus vecinos.':'Se fijó <b>'+NOM[sn.u]+'</b> con '+sn.d[sn.u]+' km (el menor de los no fijados'+'). Sus vecinos se actualizan si el camino por él es más corto. Faltan '+(8-sn.done.length)+' routers.';
+  }else{
+    const nf=fin.done.length;
+    m='Terminó: el orden de fijación fue <b>'+fin.done.map(n=>n).join(' ')+'</b>'+(nf<8?' ('+(8-nf)+' router'+(8-nf===1?'':'es')+' inalcanzable'+(8-nf===1?'':'s')+' tras los cortes)':'')+'. ';
+    m+='Tabla de reenvío de '+NOM[src]+': '+fin.done.filter(n=>n!==src).map(n=>NOM[n]+' '+fin.d[n]+' km por '+NOM[salto(fin.pv,src,n)]).join('; ')+'.';
+  }
+  $('#rt5a-out').innerHTML='<span>'+m+'</span>';
+}
+function sync(){const e=E[sel];$('#rt5a-enl').value=sel;$('#rt5a-w').value=e.w;$('#rt5a-down').checked=e.down;dibujar();}
+function llenar(){
+  $('#rt5a-src').innerHTML=NN.slice().sort().map(n=>'<option value="'+n+'"'+(n==='P'?' selected':'')+'>'+NOM[n]+'</option>').join('');
+  $('#rt5a-enl').innerHTML=E.map((e,i)=>'<option value="'+i+'">'+NOM[e.a]+' – '+NOM[e.b]+'</option>').join('');
+}
+llenar();
+$('#rt5a-src').addEventListener('change',()=>{paso=0;dibujar();});
+$('#rt5a-enl').addEventListener('change',e=>{sel=+e.target.value;sync();});
+$('#rt5a-w').addEventListener('input',e=>{const v=Math.max(1,Math.min(30,+e.target.value||1));E[sel].w=v;paso=0;dibujar();});
+$('#rt5a-down').addEventListener('change',e=>{E[sel].down=e.target.checked;paso=0;dibujar();});
+$('#rt5a-paso').addEventListener('click',()=>{paso++;dibujar();});
+$('#rt5a-todo').addEventListener('click',()=>{paso=99;dibujar();});
+$('#rt5a-ini').addEventListener('click',()=>{paso=0;dibujar();});
+$('#rt5a-orig').addEventListener('click',()=>{E=ORIG.map(e=>({a:e[0],b:e[1],w:e[2],down:false}));paso=0;sync();});
+sync();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="05-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const TOP={
+  linea:{nodos:['B','P','R'],ver:['B','P'],enl:[['P','B'],['B','R']],dest:'R',corte:['B','R'],nom:{P:'R-P',B:'R-B',R:'R-R'}},
+  tri:{nodos:['C','M','P'],enl:[['C','P'],['C','M'],['P','M']],dest:'M',corte:'X',nom:{C:'R-C',P:'R-P',M:'R-M'}}
+};
+function simular(T,modo,inf){
+  const nodos=T.nodos,vec={};nodos.forEach(n=>vec[n]=[]);
+  T.enl.forEach(e=>{vec[e[0]].push(e[1]);vec[e[1]].push(e[0]);});
+  let dist={},nh={};nodos.forEach(n=>{dist[n]=inf;nh[n]=null;});
+  dist[T.dest]=1;nh[T.dest]='X';
+  let ch=true;while(ch){ch=false;nodos.forEach(n=>vec[n].forEach(m=>{if(dist[m]+1<dist[n]){dist[n]=dist[m]+1;nh[n]=m;ch=true;}}));}
+  const live={};nodos.forEach(n=>live[n]=vec[n].slice());
+  const stored={};nodos.forEach(n=>{stored[n]={};vec[n].forEach(m=>stored[n][m]=null);});
+  function adv(m,n){if(modo==='sh'&&nh[m]===n)return null;if(modo==='pr'&&nh[m]===n)return inf;return dist[m];}
+  nodos.forEach(n=>vec[n].forEach(m=>stored[n][m]=adv(m,n)));
+  const hist=[{r:0,d:Object.assign({},dist),h:Object.assign({},nh)}];
+  let attach=T.dest;
+  if(T.corte==='X')attach=null;else{const a=T.corte[0],b=T.corte[1];live[a]=live[a].filter(x=>x!==b);live[b]=live[b].filter(x=>x!==a);delete stored[a][b];delete stored[b][a];}
+  function recomputar(){
+    const nd={},nn={};
+    nodos.forEach(n=>{let best=inf,bn=null;if(n===attach){best=1;bn='X';}
+      live[n].forEach(m=>{const v=stored[n][m];if(v===null||v===undefined)return;const c=Math.min(inf,v+1);if(c<best||(c===best&&bn===null&&c<inf)){best=c;bn=m;}});
+      nd[n]=best;nn[n]=best<inf?bn:null;});
+    return [nd,nn];
+  }
+  let r=recomputar();dist=r[0];nh=r[1];hist.push({r:1,d:Object.assign({},dist),h:Object.assign({},nh)});
+  for(let k=2;k<200;k++){
+    nodos.forEach(n=>live[n].forEach(m=>stored[n][m]=adv(m,n)));
+    r=recomputar();
+    if(JSON.stringify(r[0])===JSON.stringify(dist)&&JSON.stringify(r[1])===JSON.stringify(nh))break;
+    dist=r[0];nh=r[1];hist.push({r:k,d:Object.assign({},dist),h:Object.assign({},nh)});
+  }
+  return hist;
+}
+function lazo(T,s){
+  return T.nodos.some(n=>{if(s.d[n]>=+$('#rt5b-inf').value)return false;let x=n,vis={};while(x&&x!=='X'&&s.d[x]<+$('#rt5b-inf').value){if(vis[x])return true;vis[x]=1;x=s.h[x];}return false;});
+}
+const NS='http://www.w3.org/2000/svg';
+function mk(t,at,p){const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);if(p)p.appendChild(e);return e;}
+const COL=['var(--c-red)','var(--c-apl)','var(--c-enl)'];
+function calc(){
+  const T=TOP[$('#rt5b-top').value],modo=$('#rt5b-modo').value,inf=+$('#rt5b-inf').value;
+  $('#rt5b-inf-o').textContent=inf;
+  const H=simular(T,modo,inf);
+  const rs=$('#rt5b-r');rs.max=H.length-1;if(+rs.value>H.length-1)rs.value=H.length-1;
+  const rr=+rs.value;$('#rt5b-r-o').textContent='ronda '+rr+' de '+(H.length-1);
+  const sv=$('#rt5b-svg');sv.innerHTML='';
+  const X0=60,Y0=20,W=680,Hh=190,top=Math.max(inf,4)+1;
+  mk('line',{x1:X0,y1:Y0+Hh,x2:X0+W,y2:Y0+Hh,stroke:'var(--muted)'},sv);mk('line',{x1:X0,y1:Y0,x2:X0,y2:Y0+Hh,stroke:'var(--muted)'},sv);
+  const yv=v=>Y0+Hh-v*Hh/top;
+  mk('line',{x1:X0,y1:yv(inf),x2:X0+W,y2:yv(inf),class:'ej',style:'stroke-dasharray:4 4;stroke:var(--warm)'},sv);
+  let t=mk('text',{x:X0+W,y:yv(inf)-4,'text-anchor':'end','font-size':'11'},sv);t.textContent='infinito = '+inf;
+  const nr=Math.max(H.length-1,1),xv=i=>X0+i*W/nr;
+  (T.ver||T.nodos).forEach((n,k)=>{const pts=H.map((s,i)=>xv(i)+','+yv(s.d[n])).join(' ');mk('polyline',{points:pts,class:'lg',style:'stroke:'+COL[k]},sv);
+    const l=mk('text',{x:X0+8+k*150,y:Y0+Hh+34,'font-size':'12'},sv);l.textContent='■ '+T.nom[n];l.setAttribute('style','fill:'+COL[k]);});
+  mk('line',{x1:xv(rr),y1:Y0,x2:xv(rr),y2:Y0+Hh,stroke:'var(--c-fis)','stroke-width':2},sv);
+  [0,Math.round(nr/2),nr].forEach(i=>{const q=mk('text',{x:xv(i),y:Y0+Hh+16,'text-anchor':'middle','font-size':'11'},sv);q.textContent=i;});
+  $('#rt5b-th').innerHTML='<tr><th>Ronda</th>'+(T.ver||T.nodos).map(n=>'<th>'+T.nom[n]+'</th>').join('')+'<th>¿lazo?</th></tr>';
+  const tb=$('#rt5b-tb');tb.innerHTML='';
+  H.forEach((s,i)=>{if(H.length>22&&i>12&&i<H.length-4&&i!==rr)return;const tr=document.createElement('tr');if(i===rr)tr.className='act';const lz=lazo(T,s);
+    tr.innerHTML='<td>'+(i===0?'antes del corte':i)+'</td>'+(T.ver||T.nodos).map(n=>'<td class="'+(s.d[n]>=inf?'inf':'')+'">'+(s.d[n]>=inf?'∞':s.d[n]+(s.h[n]&&s.h[n]!=='X'?' → '+T.nom[s.h[n]]:''))+'</td>').join('')+'<td class="'+(lz?'lazo':'')+'">'+(lz?'lazo':'—')+'</td>';tb.appendChild(tr);});
+  const fin=H.length-1;
+  let hayLazo=H.some(s=>lazo(T,s));
+  let m;
+  if(fin<=2)m='Con este remedio la red declara el destino inalcanzable en <b>'+fin+' ronda'+(fin===1?'':'s')+'</b>'+(hayLazo?', aunque durante una ronda hubo un lazo': ' y sin lazos')+'. En RIP, con 30 s por ronda, son unos '+(fin*30)+' s.';
+  else m='Los routers tardan <b>'+fin+' rondas</b> en admitir que el destino no existe (≈ '+nf(fin*30/60)+' min con la actualización de 30 s de RIP), y mientras tanto '+(hayLazo?'los paquetes dan vueltas entre ellos hasta que el TTL se agota. ':'')+'Cada ronda suben la distancia en 1 salto, hasta llegar al valor de infinito '+inf+'. Baja el valor de infinito y mira cómo se acorta la cuenta (pero también el diámetro máximo de la red).';
+  if(modo!=='nada'&&$('#rt5b-top').value==='tri'&&fin>2)m+=' Fíjate: el horizonte dividido, con o sin envenenamiento, no impide que tres routers formen un lazo.';
+  $('#rt5b-out').innerHTML='<span>'+m+'</span>';
+}
+function nf(x){return x.toFixed(1).replace('.',',');}
+['#rt5b-top','#rt5b-modo'].forEach(i=>$(i).addEventListener('change',()=>{$('#rt5b-r').value=0;calc();}));
+$('#rt5b-inf').addEventListener('input',calc);$('#rt5b-r').addEventListener('input',calc);
+calc();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IP y direccionamiento · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="ip-y-direccionamiento">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 04 DE 14</span><h1>IP: datagramas, direcciones y el prefijo más largo</h1><p class="lede">El mensaje del chat ya sabe salir de tu portátil por un cable o por Wi-Fi hasta el router de la casa. Pero el servidor está a mil kilómetros y entre los dos hay decenas de redes distintas. IP es el protocolo que las une: pone una dirección de origen y una de destino en cada paquete y deja que cada router decida, sin recordar nada, hacia dónde mandarlo. Este capítulo abre esa cabecera campo por campo, explica cómo un router encuentra la ruta en una tabla de un millón de entradas, qué pasa cuando un paquete no cabe en un enlace y cómo se descubre el camino con `traceroute`.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>El servicio de IP: datagramas sin garantías, del mejor esfuerzo</h2><div class="prose"><p>El chat de este curso corre en tu portátil (el extremo A, <code>192.168.1.23</code>, en una casa de Bellavista) y habla con un servidor en la nube (<code>chat.redes.example</code>, <code>203.0.113.10</code>). El <i>socket</i> del capítulo 1 le entrega al sistema operativo unos pocos bytes y una dirección de destino. De ahí en adelante, todo lo que ocurre es trabajo de la capa de red, y su protocolo es <b>IP</b> (<i>Internet Protocol</i>, protocolo de Internet).</p></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en el correo postal con sobres sin acuse de recibo. Escribes en cada sobre la dirección de destino y la de remitente, y lo echas al buzón. Cada oficina de correos que lo recibe mira solo la dirección de destino, lo pasa a la siguiente oficina que le parece más cercana y se olvida de él. No sabe si es el primer sobre de una carta larga ni si el anterior llegó. Si una oficina se incendia, el sobre se pierde y nadie avisa. Los sobres de una misma carta pueden tomar caminos distintos y llegar en desorden. Eso es IP.</p></div><div class="prose"><p>IP ofrece un servicio de <b>datagramas</b> (<i>datagrams</i>, paquetes independientes) con <b>entrega del mejor esfuerzo</b> (<i>best effort</i>): intenta entregar cada uno, pero no promete que llegue, que llegue una sola vez, que llegue en orden ni que llegue sin errores en los datos. No hay conexión ni estado por flujo en los routers. Esta renuncia, que parece una debilidad, es la decisión de diseño más importante de Internet: se apoya en el principio de extremo a extremo del capítulo 2. Como los routers no guardan estado por conversación, son simples, rápidos y baratos de reemplazar, y pueden fallar sin que las conversaciones mueran. La confiabilidad, cuando alguien la necesita, la agrega <b>TCP</b> (<i>Transmission Control Protocol</i>, protocolo de control de transmisión) en los extremos (capítulos 7 y 8).</p><p>El servicio se cumple con dos funciones. <b>Reenvío</b> (<i>forwarding</i>) es lo que hace un router con cada paquete, en nanosegundos: mira la dirección de destino, busca en su tabla de reenvío y lo manda por una interfaz de salida. <b>Enrutamiento</b> (<i>routing</i>) es lo que hace la red, en segundos o minutos, para llenar esas tablas: los protocolos de los capítulos 5 y 6. Este capítulo trata del reenvío y de la dirección que lo hace posible.</p></div></section>
+<section><h2>La cabecera IPv4 campo por campo: TTL, protocolo, suma de verificación</h2><div class="prose"><p>Cada datagrama lleva una cabecera de 20 bytes (más si trae opciones) delante de sus datos. La figura muestra la del primer paquete que sale de tu portátil cuando escribes «hola» al chat: 25 bytes de TCP (20 de su cabecera y 5 de texto) dentro de 20 de IP.</p></div><figure class="fig fig-esquema" id="04-diagrama-1"><div class="lienzo"><svg viewBox="0 0 1000 470" style="min-width:900px" role="img" aria-label="Cabecera IPv4 de un datagrama del chat, campo por campo, en filas de 32 bits. Fila 1: versión 4, IHL 5, DSCP y ECN 0, longitud total 45 bytes. Fila 2: identificación 0x1C46, indicadores con DF encendido, desplazamiento 0. Fila 3: TTL 64, protocolo 6 (TCP), suma de verificación 0x20BB. Fila 4: dirección de origen 192.168.1.23. Fila 5: dirección de destino 203.0.113.10. Después, opciones si IHL es mayor que 5. A la derecha, qué hace cada campo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a4a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a4a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a4a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a4a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a4a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a4a-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >CABECERA IPV4 (20 BYTES) DE UN DATAGRAMA DEL CHAT: DEL PORTÁTIL A CHAT.REDES.EXAMPLE</text>
+<text x="20" y="54" class="t t-xs t-m" text-anchor="start" >bit 0</text>
+<text x="180" y="54" class="t t-xs t-m" text-anchor="middle" >8</text>
+<text x="340" y="54" class="t t-xs t-m" text-anchor="middle" >16</text>
+<text x="500" y="54" class="t t-xs t-m" text-anchor="middle" >24</text>
+<text x="660" y="54" class="t t-xs t-m" text-anchor="end" >31</text>
+<rect x="20" y="62" width="80" height="48" rx="6" class="c-red" />
+<text x="60.0" y="82" class="t t-s t-b" text-anchor="middle" >Versión</text>
+<text x="60.0" y="98" class="t t-xs t-mono" text-anchor="middle" >4</text>
+<rect x="100" y="62" width="80" height="48" rx="6" class="c-red" />
+<text x="140.0" y="82" class="t t-s t-b" text-anchor="middle" >IHL</text>
+<text x="140.0" y="98" class="t t-xs t-mono" text-anchor="middle" >5 (20 B)</text>
+<rect x="180" y="62" width="160" height="48" rx="6" class="c-red" />
+<text x="260.0" y="82" class="t t-s t-b" text-anchor="middle" >DSCP y ECN</text>
+<text x="260.0" y="98" class="t t-xs t-mono" text-anchor="middle" >0x00</text>
+<rect x="340" y="62" width="320" height="48" rx="6" class="c-red" />
+<text x="500.0" y="82" class="t t-s t-b" text-anchor="middle" >Longitud total</text>
+<text x="500.0" y="98" class="t t-xs t-mono" text-anchor="middle" >45 B</text>
+<rect x="20" y="116" width="320" height="48" rx="6" class="c-red" />
+<text x="180.0" y="136" class="t t-s t-b" text-anchor="middle" >Identificación</text>
+<text x="180.0" y="152" class="t t-xs t-mono" text-anchor="middle" >0x1C46</text>
+<rect x="340" y="116" width="60" height="48" rx="6" class="c-enl" />
+<text x="370.0" y="136" class="t t-xs t-b" text-anchor="middle" >Flags</text>
+<text x="370.0" y="152" class="t t-xs t-mono" text-anchor="middle" >DF</text>
+<rect x="400" y="116" width="260" height="48" rx="6" class="c-enl" />
+<text x="530.0" y="136" class="t t-s t-b" text-anchor="middle" >Desplazamiento</text>
+<text x="530.0" y="152" class="t t-xs t-mono" text-anchor="middle" >0</text>
+<rect x="20" y="170" width="160" height="48" rx="6" class="c-fis" />
+<text x="100.0" y="190" class="t t-s t-b" text-anchor="middle" >TTL</text>
+<text x="100.0" y="206" class="t t-xs t-mono" text-anchor="middle" >64</text>
+<rect x="180" y="170" width="160" height="48" rx="6" class="c-fis" />
+<text x="260.0" y="190" class="t t-s t-b" text-anchor="middle" >Protocolo</text>
+<text x="260.0" y="206" class="t t-xs t-mono" text-anchor="middle" >6 = TCP</text>
+<rect x="340" y="170" width="320" height="48" rx="6" class="c-fis" />
+<text x="500.0" y="190" class="t t-s t-b" text-anchor="middle" >Suma de verificación</text>
+<text x="500.0" y="206" class="t t-xs t-mono" text-anchor="middle" >0x20BB</text>
+<rect x="20" y="224" width="640" height="48" rx="6" class="c-apl" />
+<text x="340.0" y="244" class="t t-s t-b" text-anchor="middle" >Dirección de origen</text>
+<text x="340.0" y="260" class="t t-xs t-mono" text-anchor="middle" >192.168.1.23</text>
+<rect x="20" y="278" width="640" height="48" rx="6" class="c-apl" />
+<text x="340.0" y="298" class="t t-s t-b" text-anchor="middle" >Dirección de destino</text>
+<text x="340.0" y="314" class="t t-xs t-mono" text-anchor="middle" >203.0.113.10</text>
+<rect x="20" y="332" width="640" height="48" rx="6" class="caja" />
+<text x="340" y="352" class="t t-s t-b t-m" text-anchor="middle" >Opciones y relleno (solo si IHL &gt; 5)</text>
+<text x="340" y="368" class="t t-xs t-m" text-anchor="middle" >casi nunca se usan; los routers las pasan por la ruta lenta</text>
+<rect x="20" y="386" width="640" height="48" rx="6" class="c-tra" />
+<text x="340" y="406" class="t t-s t-b" text-anchor="middle" >Datos: el segmento TCP con el mensaje del chat (25 B)</text>
+<text x="340" y="422" class="t t-xs t-mono" text-anchor="middle" >TCP 20 B + 5 B de texto; 20 + 20 + 5 = 45</text>
+<text x="678" y="82" class="t t-s t-b" text-anchor="start" >Quién es quién</text>
+<text x="678" y="98" class="t t-xs t-m" text-anchor="start" >versión e IHL dicen dónde empieza el dato</text>
+<text x="678" y="136" class="t t-s t-b" text-anchor="start" >Para partir y unir</text>
+<text x="678" y="152" class="t t-xs t-m" text-anchor="start" >id, DF y desplazamiento (bloques de 8 B)</text>
+<text x="678" y="190" class="t t-s t-b" text-anchor="start" >Para viajar</text>
+<text x="678" y="206" class="t t-xs t-m" text-anchor="start" >el TTL baja 1 por router; el protocolo dice qué hay dentro</text>
+<text x="678" y="244" class="t t-s t-b" text-anchor="start" >De dónde sale</text>
+<text x="678" y="260" class="t t-xs t-m" text-anchor="start" >se reescribe si hay NAT</text>
+<text x="678" y="298" class="t t-s t-b" text-anchor="start" >A dónde va</text>
+<text x="678" y="314" class="t t-xs t-m" text-anchor="start" >lo único que el router mira para reenviar</text>
+</svg></div><figcaption><b>La cabecera de IPv4 con los valores de un datagrama del chat.</b> Cada fila tiene 32 bits y el ancho de cada campo es proporcional a su tamaño. En verde, lo que sirve para fragmentar; en naranja, lo que sirve para viajar (tiempo de vida, protocolo y suma de verificación); en rosa, las direcciones. A la derecha, para qué sirve cada fila. Las direcciones se reescriben si hay NAT (<i>Network Address Translation</i>, traducción de direcciones de red: un equipo cambia las direcciones de los paquetes que pasan, como verás en el capítulo 12). Los valores salen de un script: la suma de verificación 0x20BB es la real de esos bytes.</figcaption></figure><div class="prose"><p>Los campos, en el orden en que viajan:</p><ul><li><b>Versión</b> (<i>version</i>): 4. Un router que recibe otro valor no sabe leer el resto.</li><li><b>IHL</b> (<i>Internet Header Length</i>, longitud de la cabecera): cuántas palabras de 32 bits mide la cabecera. Con 5 son 20 bytes; el máximo, 15, da 60. Existe porque las opciones hacen variable el tamaño.</li><li><b>DSCP</b> (<i>Differentiated Services Code Point</i>) y <b>ECN</b> (<i>Explicit Congestion Notification</i>): 6 y 2 bits para pedir un trato de prioridad y para avisar de congestión sin descartar. La calidad de servicio de un operador está en <a href="https://aaramirez.github.io/telco/26-calidad-de-servicio.html" target="_blank" rel="noopener">Cómo funciona un telco</a>; ECN vuelve en el capítulo 9.</li><li><b>Longitud total</b> (<i>total length</i>): 16 bits, así que un datagrama mide como máximo 65.535 bytes.</li><li><b>Identificación, indicadores y desplazamiento del fragmento</b> (<i>identification</i>, <i>flags</i>, <i>fragment offset</i>): los tres campos de la fragmentación, que veremos en la sección 5. El bit <b>DF</b> (<i>Don't Fragment</i>) prohíbe partir el paquete.</li><li><b>TTL</b> (<i>Time To Live</i>, tiempo de vida): un contador de 8 bits que cada router baja en 1. Si llega a 0, el router descarta el paquete. Sin él, un bucle de enrutamiento dejaría paquetes dando vueltas para siempre. Los sistemas arrancan con 64 (Linux y macOS) o 128 (Windows).</li><li><b>Protocolo</b> (<i>protocol</i>): qué hay dentro de los datos. 6 es TCP, 17 es UDP (<i>User Datagram Protocol</i>) y 1 es ICMP (<i>Internet Control Message Protocol</i>, que se explica en la sección 6). Es el equivalente, un nivel más abajo, del número de puerto del capítulo 1.</li><li><b>Suma de verificación de la cabecera</b> (<i>header checksum</i>): 16 bits calculados solo sobre la cabecera, no sobre los datos.</li><li><b>Dirección de origen y de destino</b>: 32 bits cada una.</li></ul><p>La suma de verificación merece un segundo vistazo, porque su cálculo es de los más simples de Internet. Se parte la cabecera en palabras de 16 bits, se suman en complemento a uno (el acarreo que se sale por la izquierda se suma de nuevo por la derecha) y se guarda el complemento del resultado. El receptor suma todo, incluida la suma guardada, y debe obtener 0xFFFF; si no, hay un bit dañado y el paquete se descarta sin aviso. Con el TTL de salida de 64, la suma de la figura es 0x20BB. El primer router baja el TTL a 63 y debe recalcularla: da 0x21BB. Como el TTL ocupa el byte alto de una palabra de 16 bits, bajarlo en 1 resta 0x0100 de esa palabra y, como la suma guarda el complemento, la suma de verificación sube 0x0100 (de 0x20BB a 0x21BB). Por eso los routers actualizan la suma de forma incremental en vez de recalcularla entera (<a href="https://www.rfc-editor.org/rfc/rfc1624" target="_blank" rel="noopener">RFC 1624</a>: un RFC, <i>Request for Comments</i>, es un documento técnico de Internet, y este es informativo, no una norma). IPv6 eliminó este campo: el enlace ya detecta errores con su CRC (capítulo 3) y TCP los detecta de extremo a extremo.</p><p>Fíjate en lo poco que cabe en esa cabecera. No hay un identificador de conexión ni de ruta: el router tiene únicamente el destino para decidir. Todo lo demás de este capítulo se deriva de ese hecho.</p></div></section>
+<section><h2>CIDR y la agregación de rutas</h2><div class="prose"><p>Una dirección IPv4 son 32 bits y se escribe en cuatro bytes en decimal, <code>192.168.1.23</code>. Al principio, las direcciones se repartían en clases fijas (A, B y C, con redes de 16 millones, 65.536 o 256 direcciones). Esa rigidez desperdiciaba direcciones y, peor, hacía crecer la tabla de rutas sin freno. En 1993 se adoptó <b>CIDR</b> (<i>Classless Inter-Domain Routing</i>, enrutamiento entre dominios sin clases; <a href="https://www.rfc-editor.org/rfc/rfc1519" target="_blank" rel="noopener">RFC 1519</a>, hoy <a href="https://www.rfc-editor.org/rfc/rfc4632" target="_blank" rel="noopener">RFC 4632</a>). Con CIDR, cada red es un <b>prefijo</b>: una dirección y un número de bits que son la parte de red. <code>198.51.100.0/24</code> significa «las direcciones cuyos primeros 24 bits son los de 198.51.100»; quedan 8 bits de hosts, 256 direcciones.</p><p>El cálculo de subredes paso a paso (máscaras, direcciones de red y de difusión) está en el <a href="https://aaramirez.github.io/telco/apendice-g-direccionamiento-ip.html" target="_blank" rel="noopener">apéndice de direccionamiento IP de Cómo funciona un telco</a>. Aquí importa otra cosa: un prefijo es un <b>conjunto de direcciones</b> y los prefijos se pueden contener unos a otros.</p><p>Fibra Ejemplo, el operador de la casa, tiene el bloque <code>198.51.100.0/24</code>. Dentro de él reparte:</p><div class="tbl"><table><thead><tr><th>Prefijo</th><th>Direcciones</th><th>Para qué</th></tr></thead><tbody><tr><td><code>198.51.100.0/25</code></td><td>128</td><td>IP fijas de clientes</td></tr><tr><td><code>198.51.100.128/26</code></td><td>64</td><td>el pool público del CGNAT (<i>Carrier-Grade NAT</i>, el NAT de nivel de operador)</td></tr><tr><td><code>198.51.100.192/26</code></td><td>64</td><td>libres</td></tr><tr><td><code>198.51.100.53/32</code></td><td>1</td><td>el resolvedor DNS (<i>Domain Name System</i>) del operador</td></tr></tbody></table></div><p>Hacia afuera, Fibra Ejemplo no necesita contarle a Internet esa distribución: anuncia un solo prefijo, el <code>/24</code>. Eso es la <b>agregación de rutas</b> (<i>route aggregation</i>): reemplazar muchas rutas por una que las cubre. Es lo que hace que la tabla de Internet quepa en un router. La tabla global de IPv4 tiene del orden de un millón de prefijos; sin CIDR y sin agregación tendría que tener un renglón por cada una de los más de cuatro mil millones de direcciones posibles, o por cada red clásica de cada empresa.</p><p>La agregación también tiene su cara contraria, la <b>desagregación</b>: anunciar prefijos más específicos que el agregado, por ejemplo para repartir la carga entre dos salidas. Es útil, pero cada prefijo extra ocupa memoria en miles de routers, y es una herramienta ideal para un ataque de secuestro, como verás en el capítulo 6, el de BGP (<i>Border Gateway Protocol</i>).</p></div></section>
+<section><h2>La búsqueda del prefijo más largo con un trie binario</h2><div class="prose"><p>Con prefijos que se contienen, una dirección puede coincidir con varias rutas a la vez. La tabla de reenvío del router de Centro, <code>R-C</code>, de la red troncal de Fibra Ejemplo, lo muestra. Su última ruta lleva al <b>IX-CE</b> (<i>Internet eXchange Point</i> de Ciudad Ejemplo, el punto de intercambio: el switch donde Fibra Ejemplo y Nube Ejemplo conectan sus redes):</p><div class="tbl"><table><thead><tr><th>Prefijo</th><th>Siguiente salto</th></tr></thead><tbody><tr><td><code>0.0.0.0/0</code></td><td>tránsito</td></tr><tr><td><code>198.51.100.0/24</code></td><td>R-P</td></tr><tr><td><code>198.51.100.0/25</code></td><td>R-V</td></tr><tr><td><code>198.51.100.128/26</code></td><td>R-P</td></tr><tr><td><code>198.51.100.53/32</code></td><td>local</td></tr><tr><td><code>203.0.113.0/24</code></td><td>IX-CE</td></tr></tbody></table></div><p>El destino <code>198.51.100.53</code> coincide con cuatro renglones: el <code>/0</code>, el <code>/24</code>, el <code>/25</code> y el <code>/32</code>. La regla es la <b>coincidencia del prefijo más largo</b> (<i>longest prefix match</i>): gana el más específico, el que tiene más bits en común. Aquí, el <code>/32</code>, y el paquete se entrega al resolvedor, que vive en ese router. <code>198.51.100.130</code> coincide con el <code>/0</code>, el <code>/24</code> y el <code>/26</code>, y sale hacia <code>R-P</code>. Fíjate en que el <code>/25</code> sale por otra interfaz que el <code>/24</code> general: es una excepción, la de las IP fijas de clientes, que en este ejemplo viven detrás de <code>R-V</code>. Y el <code>/26</code> del CGNAT es redundante, porque tiene el mismo siguiente salto que el <code>/24</code>; un buen sistema de gestión lo agregaría.</p><p>¿Cómo se busca rápido? Recorrer la tabla renglón por renglón costaría un millón de comparaciones por paquete. Un <b>trie binario</b> (<i>binary trie</i>, o árbol de prefijos) lo resuelve con una estructura que ya conoces de Algoritmos: un árbol donde cada nivel decide por un bit de la dirección. Se parte de la raíz; si el bit es 0 se baja por la rama izquierda y si es 1 por la derecha. Cada nodo que corresponde a un prefijo guarda su siguiente salto. Se baja hasta que no haya rama que seguir y la respuesta es el <b>último nodo con ruta</b> que se pasó. Como mucho se hacen 32 pasos, sin importar si la tabla tiene seis rutas o un millón. Cuesta lo mismo que una búsqueda en una tabla <i>hash</i> de una sola clave, y las tablas <i>hash</i> no sirven para esto, porque una dirección no coincide exactamente con nada: coincide con prefijos de longitud desconocida.</p></div><figure class="fig fig-esquema" id="04-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:800px" role="img" aria-label="Trie binario con ruta comprimida de la tabla de reenvío del router de Centro. Raíz: 0.0.0.0/0 va al tránsito. Los bits 1100 separan 198.51.100.0/24, que va a R-P, de 203.0.113.0/24, que va al IX-CE. Bajo 198.51.100.0/24 cuelgan 198.51.100.0/25 hacia R-V, con 198.51.100.53/32 en local, y 198.51.100.128/26 hacia R-P. La búsqueda de 198.51.100.130 baja por 198.51.100.0/24 y termina en el /26 hacia R-P." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a4b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a4b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a4b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a4b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a4b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a4b-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >LA TABLA DE REENVÍO DEL ROUTER R-C COMO TRIE BINARIO (RAMAS SIN RUTA COMPRIMIDAS)</text>
+<line x1="450" y1="82" x2="450" y2="118" class="ln" style="stroke-width:2.6;stroke:var(--warm)"/>
+<text x="458.0" y="104.0" class="t t-xs t-mono" text-anchor="start" style="paint-order:stroke;stroke:var(--card);stroke-width:5px">bits 1100 (4)</text>
+<line x1="450" y1="162" x2="230" y2="208" class="ln" style="stroke-width:2.6;stroke:var(--warm)"/>
+<text x="332.0" y="189.0" class="t t-xs t-mono" text-anchor="end" style="paint-order:stroke;stroke:var(--card);stroke-width:5px">0110 00110011 01100100</text>
+<line x1="450" y1="162" x2="680" y2="208" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<text x="573.0" y="189.0" class="t t-xs t-mono" text-anchor="start" style="paint-order:stroke;stroke:var(--card);stroke-width:5px">1011 00000000 01110001</text>
+<line x1="230" y1="252" x2="120" y2="308" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<text x="167.0" y="284.0" class="t t-xs t-mono" text-anchor="end" style="paint-order:stroke;stroke:var(--card);stroke-width:5px">bit 0</text>
+<line x1="230" y1="252" x2="360" y2="308" class="ln" style="stroke-width:2.6;stroke:var(--warm)"/>
+<text x="303.0" y="284.0" class="t t-xs t-mono" text-anchor="start" style="paint-order:stroke;stroke:var(--card);stroke-width:5px">bits 10</text>
+<line x1="120" y1="352" x2="120" y2="398" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<text x="128.0" y="379.0" class="t t-xs t-mono" text-anchor="start" style="paint-order:stroke;stroke:var(--card);stroke-width:5px">bits 0110101</text>
+<rect x="372" y="38" width="156" height="44" rx="6" class="caja" />
+<text x="450" y="57" class="t t-s t-b t-mono" text-anchor="middle" >0.0.0.0/0</text>
+<text x="450" y="73" class="t t-xs t-m" text-anchor="middle" >→ tránsito</text>
+<rect x="372" y="118" width="156" height="44" rx="6" class="caja" />
+<text x="450" y="137" class="t t-s t-b t-mono" text-anchor="middle" >bits 1100</text>
+<text x="450" y="153" class="t t-xs t-m" text-anchor="middle" >sin ruta</text>
+<rect x="152" y="208" width="156" height="44" rx="6" class="c-red" />
+<text x="230" y="227" class="t t-s t-b t-mono" text-anchor="middle" >198.51.100.0/24</text>
+<text x="230" y="243" class="t t-xs t-m" text-anchor="middle" >→ R-P</text>
+<rect x="602" y="208" width="156" height="44" rx="6" class="c-red" />
+<text x="680" y="227" class="t t-s t-b t-mono" text-anchor="middle" >203.0.113.0/24</text>
+<text x="680" y="243" class="t t-xs t-m" text-anchor="middle" >→ IX-CE</text>
+<rect x="42" y="308" width="156" height="44" rx="6" class="c-red" />
+<text x="120" y="327" class="t t-s t-b t-mono" text-anchor="middle" >198.51.100.0/25</text>
+<text x="120" y="343" class="t t-xs t-m" text-anchor="middle" >→ R-V</text>
+<rect x="282" y="308" width="156" height="44" rx="6" class="c-fis" />
+<text x="360" y="327" class="t t-s t-b t-mono" text-anchor="middle" >198.51.100.128/26</text>
+<text x="360" y="343" class="t t-xs t-m" text-anchor="middle" >→ R-P</text>
+<rect x="42" y="398" width="156" height="44" rx="6" class="c-red" />
+<text x="120" y="417" class="t t-s t-b t-mono" text-anchor="middle" >198.51.100.53/32</text>
+<text x="120" y="433" class="t t-xs t-m" text-anchor="middle" >→ local</text>
+<text x="880" y="330" class="t t-s t-b" text-anchor="end" >Búsqueda de 198.51.100.130:</text>
+<text x="880" y="348" class="t t-xs" text-anchor="end" >baja por /0, 1100, /24 y /26;</text>
+<text x="880" y="362" class="t t-xs" text-anchor="end" >no hay más hijos: gana el /26</text>
+<text x="880" y="392" class="t t-s t-b" text-anchor="end" >Búsqueda de 198.51.100.53:</text>
+<text x="880" y="410" class="t t-xs" text-anchor="end" >pasa por el /25 y llega al /32</text>
+<text x="880" y="450" class="t t-xs t-m" text-anchor="end" >Camino de la búsqueda en naranja. Un bit decide cada rama.</text>
+</svg></div><figcaption><b>La tabla de <code>R-C</code> como un trie.</b> Para no dibujar 32 niveles se comprimen las ramas que no tienen ruta (en la práctica se llaman árboles <i>Patricia</i> o de ruta comprimida). Las etiquetas de cada arista son los bits que se consumen. En naranja, la búsqueda de <code>198.51.100.130</code>: pasa por el <code>/24</code>, sigue por los bits «10» y se detiene en el <code>/26</code>, que no tiene hijos; esa es la ruta ganadora.</figcaption></figure><div class="lab" id="04-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una tabla de reenvío con prefijos solapados: escribe una dirección y mira el recorrido hasta el prefijo más largo</h3></div><p class="hint">Escribe una dirección o pulsa uno de los destinos de ejemplo. La tabla marca todas las rutas que coinciden y resalta la ganadora; la tira de 32 casillas muestra cuántos bits coinciden. Añade tu propia ruta, como <code>198.51.100.64/26 → R-M</code>, y mira qué direcciones cambian de salto. Quita la ruta <code>/24</code> y verifica que <code>198.51.100.200</code> cae en la ruta por omisión.</p><style>
+[id="04-lab-1"] .ip4a-bits{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px;margin:6px 0 2px;min-width:560px}
+[id="04-lab-1"] .ip4a-bits i{font:600 .74rem var(--f-mono);font-style:normal;text-align:center;padding:5px 0;border-radius:3px;background:var(--paper);border:1px solid var(--line);color:var(--ink)}
+[id="04-lab-1"] .ip4a-bits i.m{background:var(--c-red-s);border-color:var(--c-red);color:var(--c-red)}
+[id="04-lab-1"] .ip4a-bits i.g{background:var(--c-fis-s);border-color:var(--c-fis);color:var(--c-fis)}
+[id="04-lab-1"] .ip4a-esc{display:grid;grid-template-columns:repeat(4,1fr);min-width:560px;font:500 .7rem var(--f-mono);color:var(--muted)}
+[id="04-lab-1"] .ip4a-t{width:100%;border-collapse:collapse;font:500 .84rem var(--f-mono);min-width:520px}
+[id="04-lab-1"] .ip4a-t th,[id="04-lab-1"] .ip4a-t td{padding:4px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+[id="04-lab-1"] .ip4a-t tr.ok td{background:var(--c-red-s)}
+[id="04-lab-1"] .ip4a-t tr.gana td{background:var(--c-fis-s);font-weight:700}
+[id="04-lab-1"] .ip4a-t button{font:inherit;padding:0 6px}
+</style>
+<div class="opciones">
+  <label>Dirección de destino
+    <input type="text" id="ip4a-ip" value="198.51.100.130" size="16" inputmode="decimal" autocomplete="off" spellcheck="false" style="font-family:var(--f-mono)">
+  </label>
+</div>
+<div class="btns" role="group" aria-label="Destinos de ejemplo">
+  <button type="button" data-ip="198.51.100.130">198.51.100.130 (CGNAT)</button>
+  <button type="button" data-ip="198.51.100.53">198.51.100.53 (resolvedor)</button>
+  <button type="button" data-ip="198.51.100.30">198.51.100.30 (IP fija)</button>
+  <button type="button" data-ip="198.51.100.200">198.51.100.200</button>
+  <button type="button" data-ip="203.0.113.10">203.0.113.10 (chat)</button>
+  <button type="button" data-ip="8.8.8.8">8.8.8.8</button>
+</div>
+<div class="opciones">
+  <label>Añadir ruta (prefijo/longitud)
+    <input type="text" id="ip4a-np" value="198.51.100.64/26" size="18" autocomplete="off" spellcheck="false" style="font-family:var(--f-mono)">
+  </label>
+  <label>Siguiente salto
+    <select id="ip4a-nh"><option>R-M</option><option>R-V</option><option>R-D</option><option>R-P</option><option>local</option></select>
+  </label>
+  <button type="button" id="ip4a-add">Añadir</button>
+  <button type="button" id="ip4a-reset">Tabla original</button>
+</div>
+<div style="overflow-x:auto"><table class="ip4a-t" aria-label="Tabla de reenvío de R-C">
+  <thead><tr><th>Prefijo</th><th>Siguiente salto</th><th>¿Coincide?</th><th></th></tr></thead>
+  <tbody id="ip4a-filas"></tbody>
+</table></div>
+<div style="overflow-x:auto">
+  <div class="ip4a-bits" id="ip4a-bits" aria-hidden="true"></div>
+  <div class="ip4a-esc" aria-hidden="true"><span>bit 0</span><span>bit 8</span><span>bit 16</span><span>bit 24</span></div>
+</div>
+<p class="hint">Las casillas azules son los bits que coinciden con el prefijo ganador; la naranja es el primer bit que ya no coincide. El recorrido del trie baja un nodo por bit y recuerda el último nodo que tenía una ruta. Escribe tu propia ruta, por ejemplo <code>198.51.100.64/26</code>, y mira qué direcciones cambian de salto.</p>
+<div class="readout texto" id="ip4a-out" aria-live="polite"></div></div><div class="prose"><p>En la práctica los routers no usan un trie binario simple. Linux emplea una variante comprimida, el <i>LC-trie</i> (<i>level-compressed trie</i>); los routers de las grandes redes guardan la tabla en memorias de hardware llamadas TCAM (<i>Ternary Content-Addressable Memory</i>, memoria direccionable por contenido ternaria), que compara la dirección con todos los prefijos a la vez y devuelve el más largo en un ciclo. La TCAM es cara y gasta mucha energía; por eso el tamaño de la tabla global es un problema real, y su funcionamiento está en el capítulo 13 y en <a href="https://aaramirez.github.io/arquitectura-del-computador/11-jerarquia-de-memoria.html" target="_blank" rel="noopener">Arquitectura del computador</a>.</p></div></section>
+<section><h2>Fragmentación, MTU y el descubrimiento de la MTU del camino</h2><div class="prose"><p>Cada enlace tiene un tamaño máximo de trama: la <b>MTU</b> (<i>Maximum Transmission Unit</i>, unidad máxima de transmisión). En Ethernet son 1.500 bytes de datos; en un enlace PPPoE (<i>Point-to-Point Protocol over Ethernet</i>) son 1.492 por los 8 bytes del encabezado extra, y en un túnel son menos aún. Fibra Ejemplo usa <b>IPoE</b> (<i>IP over Ethernet</i>, IP directo sobre Ethernet), sin PPPoE, así que en casa la MTU es 1.500. Si llega a un router un datagrama más grande que la MTU del enlace de salida, hay dos caminos: partirlo o descartarlo.</p><p><b>Partirlo</b> es la <b>fragmentación</b> (<i>fragmentation</i>). Cada fragmento es un datagrama completo, con su cabecera de 20 bytes, el mismo <b>identificador</b> (para saber a qué datagrama pertenece), un <b>desplazamiento</b> (<i>offset</i>) medido en bloques de 8 bytes y el bit <b>MF</b> (<i>More Fragments</i>, hay más fragmentos) en 1 salvo en el último. Por eso los datos de cada fragmento, salvo el último, deben ser múltiplo de 8: en una MTU de 1.500, 1.480 bytes y no 1.481. Solo el destino reensambla.</p><p>Un caso de la figura: tu portátil envía un datagrama de 4.000 bytes (3.980 de datos) con DF apagado. Con MTU 1.500, el primer enlace obliga a tres fragmentos de 1.480, 1.480 y 1.020 bytes de datos, con desplazamientos 0, 185 y 370. Más adelante hay un enlace con MTU 1.400, un túnel: cada fragmento de 1.480 se parte otra vez en 1.376 y 104 bytes. Llegan cinco fragmentos.</p></div><figure class="fig fig-esquema" id="04-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:820px" role="img" aria-label="Fragmentación de un datagrama de 4.000 bytes (3.980 de datos) en un camino con MTU 1500, 1500, 1400 y 1500. El portátil lo parte en tres fragmentos de 1.480, 1.480 y 1.020 bytes de datos, con desplazamientos 0, 185 y 370 y MF 1, 1, 0. Un router con MTU 1400 parte los dos primeros en 1.376 y 104 bytes: quedan cinco fragmentos con desplazamientos 0, 172, 185, 357 y 370. Solo el destino los reensambla." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a4c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a4c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a4c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a4c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a4c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a4c-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >UN DATAGRAMA DE 4.000 B POR UN CAMINO CON MTU 1500, 1500, 1400 Y 1500</text>
+<text x="20" y="52" class="t t-s t-b" text-anchor="start" >Origen: un solo datagrama (id 0x1C46), 3.980 B de datos, DF = 0</text>
+<rect x="60" y="60" width="780.0" height="40" rx="3" class="c-apl" />
+<text x="450.0" y="77" class="t t-xs t-b" text-anchor="middle" >datos 3980 B</text>
+<text x="450.0" y="92" class="t t-xs t-mono" text-anchor="middle" >off 0 · MF 0</text>
+<text x="20" y="142" class="t t-s t-b" text-anchor="start" >Tras el primer enlace (MTU 1500): el portátil parte en 3 fragmentos (1.500 + 1.500 + 1.040 B con cabecera)</text>
+<rect x="60" y="150" width="290.0502512562814" height="40" rx="3" class="c-red" />
+<text x="205.0251256281407" y="167" class="t t-xs t-b" text-anchor="middle" >datos 1480 B</text>
+<text x="205.0251256281407" y="182" class="t t-xs t-mono" text-anchor="middle" >off 0 · MF 1</text>
+<rect x="350.0502512562814" y="150" width="290.0502512562814" height="40" rx="3" class="c-tra" />
+<text x="495.0753768844221" y="167" class="t t-xs t-b" text-anchor="middle" >datos 1480 B</text>
+<text x="495.0753768844221" y="182" class="t t-xs t-mono" text-anchor="middle" >off 185 · MF 1</text>
+<rect x="640.1005025125628" y="150" width="199.89949748743717" height="40" rx="3" class="c-red" />
+<text x="740.0502512562814" y="167" class="t t-xs t-b" text-anchor="middle" >datos 1020 B</text>
+<text x="740.0502512562814" y="182" class="t t-xs t-mono" text-anchor="middle" >off 370 · MF 0</text>
+<text x="20" y="242" class="t t-s t-b" text-anchor="start" >Tras el enlace de MTU 1400: un router parte los dos primeros; ahora son 5 fragmentos</text>
+<rect x="60" y="250" width="269.6683417085427" height="40" rx="3" class="c-red" />
+<text x="194.83417085427135" y="267" class="t t-xs t-b" text-anchor="middle" >datos 1376 B</text>
+<text x="194.83417085427135" y="282" class="t t-xs t-mono" text-anchor="middle" >off 0 · MF 1</text>
+<rect x="329.6683417085427" y="250" width="20.381909547738694" height="40" rx="3" class="c-tra" />
+<text x="339.85929648241205" y="320" class="t t-xs t-mono" text-anchor="middle" >104 B · off 172 · MF 1</text>
+<line x1="339.85929648241205" y1="290" x2="339.85929648241205" y2="310" class="ln"/>
+<rect x="350.0502512562814" y="250" width="269.6683417085427" height="40" rx="3" class="c-red" />
+<text x="484.88442211055275" y="267" class="t t-xs t-b" text-anchor="middle" >datos 1376 B</text>
+<text x="484.88442211055275" y="282" class="t t-xs t-mono" text-anchor="middle" >off 185 · MF 1</text>
+<rect x="619.7185929648241" y="250" width="20.381909547738694" height="40" rx="3" class="c-tra" />
+<text x="629.9095477386934" y="320" class="t t-xs t-mono" text-anchor="middle" >104 B · off 357 · MF 1</text>
+<line x1="629.9095477386934" y1="290" x2="629.9095477386934" y2="310" class="ln"/>
+<rect x="640.1005025125628" y="250" width="199.89949748743717" height="40" rx="3" class="c-red" />
+<text x="740.0502512562814" y="267" class="t t-xs t-b" text-anchor="middle" >datos 1020 B</text>
+<text x="740.0502512562814" y="282" class="t t-xs t-mono" text-anchor="middle" >off 370 · MF 0</text>
+<text x="20" y="342" class="t t-s t-b" text-anchor="start" >Destino: reensambla por id, desplazamiento y MF; si falta uno, descarta todo</text>
+<rect x="60" y="350" width="780.0" height="40" rx="3" class="c-enl" />
+<text x="450.0" y="367" class="t t-xs t-b" text-anchor="middle" >datos 3980 B</text>
+<text x="450.0" y="382" class="t t-xs t-mono" text-anchor="middle" >off 0 · MF 0</text>
+<text x="880" y="425" class="t t-xs t-m" text-anchor="end" >off = desplazamiento en bloques de 8 B; cada fragmento lleva su propia cabecera de 20 B</text>
+</svg></div><figcaption><b>Un datagrama de 4.000 B por un camino de cuatro enlaces.</b> Cada barra es el mismo contenido en una etapa distinta y el ancho de cada recuadro es proporcional a sus bytes de datos. Los routers pueden fragmentar de nuevo un fragmento, pero nadie reensambla hasta el destino. Los números salen de un script con las reglas del <a href="https://www.rfc-editor.org/rfc/rfc791" target="_blank" rel="noopener">RFC 791</a>.</figcaption></figure><div class="prose"><p>La fragmentación funciona, pero tiene tres costos serios. Cada fragmento extra repite 20 bytes de cabecera. Si se pierde cualquier fragmento se pierde el datagrama entero, y el emisor retransmite todo: con una pérdida del 1 % por fragmento, un datagrama de cinco fragmentos se pierde el 4,9 % de las veces. Y los routers y cortafuegos que filtran por puerto no ven el puerto en los fragmentos que no son el primero, lo que ha servido para evadirlos. Por esto IPv6 prohíbe la fragmentación en los routers.</p><p>La alternativa es <b>descubrir la MTU del camino</b> (<i>Path MTU Discovery</i>, PMTUD, <a href="https://www.rfc-editor.org/rfc/rfc1191" target="_blank" rel="noopener">RFC 1191</a>). El emisor enciende <b>DF</b> en todos los paquetes. Un router que no puede reenviarlo sin partirlo lo descarta y devuelve un mensaje ICMP «destino inalcanzable, fragmentación necesaria» que incluye la MTU del enlace. El emisor achica sus paquetes a ese valor y reintenta. Casi todo el tráfico TCP actual funciona así, y TCP elige su tamaño de segmento (MSS, <i>Maximum Segment Size</i>) para caber en la MTU menos 40 bytes de cabeceras: 1.460 en Ethernet.</p></div><figure class="fig fig-flujo" id="04-diagrama-4"><div class="lienzo"><svg viewBox="0 0 1000 520" style="min-width:900px" role="img" aria-label="Diagrama de secuencia del descubrimiento de la MTU del camino. 1, el portátil envía un paquete de 1.500 bytes con el bit DF encendido hacia el servidor. En el router de un enlace de MTU 1.400 no cabe y no se puede partir, así que lo descarta. 2, el router responde con un mensaje ICMP tipo 3 código 4, fragmentación necesaria, que indica la MTU de 1.400. 3, el portátil baja el tamaño máximo de segmento a 1.360 bytes y reenvía en paquetes de 1.400 bytes con DF. 4, el router los reenvía al servidor, que responde. Si un cortafuegos descarta el ICMP del paso 2, el portátil no se entera: es el agujero negro de la MTU." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a4p-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a4p-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >DESCUBRIR LA MTU DEL CAMINO: DF, AVISO ICMP Y REENVÍO MÁS CHICO</text>
+<rect x="65.0" y="36" width="170" height="44" rx="6" class="c-apl" />
+<text x="150" y="55" class="t t-s t-b" text-anchor="middle" >Portátil</text>
+<text x="150" y="69" class="t t-xs t-m" text-anchor="middle" >192.168.1.23</text>
+<line x1="150" y1="80" x2="150" y2="470" class="vida"/>
+<rect x="365.0" y="36" width="170" height="44" rx="6" class="c-red" />
+<text x="450" y="55" class="t t-s t-b" text-anchor="middle" >Router del túnel</text>
+<text x="450" y="69" class="t t-xs t-m" text-anchor="middle" >enlace de MTU 1.400</text>
+<line x1="450" y1="80" x2="450" y2="470" class="vida"/>
+<rect x="665.0" y="36" width="170" height="44" rx="6" class="c-apl" />
+<text x="750" y="55" class="t t-s t-b" text-anchor="middle" >Servidor</text>
+<text x="750" y="69" class="t t-xs t-m" text-anchor="middle" >203.0.113.10</text>
+<line x1="750" y1="80" x2="750" y2="470" class="vida"/>
+<line x1="154" y1="124" x2="446" y2="124" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4p-tra)"/>
+<text x="300.0" y="116" class="t t-s t-b k-tra" text-anchor="middle" >① paquete de 1.500 B, DF = 1</text>
+<text x="300.0" y="140" class="t t-xs t-mono" text-anchor="middle" >TCP: 1.460 B de datos + 40 de cabeceras</text>
+<text x="462" y="164" class="t t-xs" text-anchor="start" >no cabe en 1.400 B y DF = 1: lo descarta</text>
+<line x1="446" y1="214" x2="154" y2="214" class="ln ln-d s-red" style="stroke-width:1.8" marker-end="url(#a4p-red)"/>
+<text x="300.0" y="206" class="t t-s t-b k-red" text-anchor="middle" >② ICMP tipo 3, código 4</text>
+<text x="300.0" y="230" class="t t-xs t-mono" text-anchor="middle" >fragmentación necesaria · MTU 1.400</text>
+<text x="162" y="262" class="t t-xs" text-anchor="start" >el portátil baja el MSS a 1.360 B (1.400 − 40)</text>
+<line x1="154" y1="314" x2="446" y2="314" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4p-tra)"/>
+<text x="300.0" y="306" class="t t-s t-b k-tra" text-anchor="middle" >③ paquetes de 1.400 B, DF = 1</text>
+<text x="300.0" y="330" class="t t-xs t-mono" text-anchor="middle" >los mismos datos, más chicos</text>
+<line x1="454" y1="384" x2="746" y2="384" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4p-tra)"/>
+<text x="600.0" y="376" class="t t-s t-b k-tra" text-anchor="middle" >④ cabe: lo reenvía</text>
+<text x="600.0" y="400" class="t t-xs t-mono" text-anchor="middle" >el servidor recibe y contesta</text>
+<line x1="860" y1="100" x2="860" y2="234" class="ln" />
+<text x="872" y="152" class="t t-xs t-b" text-anchor="start" >fase 1:</text>
+<text x="872" y="168" class="t t-xs" text-anchor="start" >descubrir la MTU</text>
+<line x1="860" y1="284" x2="860" y2="404" class="ln" />
+<text x="872" y="336" class="t t-xs t-b" text-anchor="start" >fase 2:</text>
+<text x="872" y="352" class="t t-xs" text-anchor="start" >enviar con la MTU</text>
+<rect x="40" y="428" width="920" height="64" rx="8" class="caja" />
+<text x="60" y="450" class="t t-s t-b" text-anchor="start" >Agujero negro de la MTU</text>
+<text x="60" y="470" class="t t-xs" text-anchor="start" >Si un cortafuegos descarta el ICMP ②, el portátil nunca se entera: sigue enviando paquetes de 1.500 B que mueren en el router.</text>
+<text x="60" y="486" class="t t-xs t-m" text-anchor="start" >Los mensajes cortos pasan y los grandes desaparecen.</text>
+</svg></div><figcaption><b>Descubrir la MTU del camino, paso a paso.</b> El portátil envía 1.500 B con DF encendido (①). El router de un enlace de MTU 1.400, un túnel, no puede partirlo: lo descarta y devuelve ICMP tipo 3, código 4, con la MTU del siguiente enlace (②). El portátil baja el MSS a 1.360 B y reenvía en paquetes de 1.400 B (③), que ya caben y llegan al servidor (④). Abajo, el agujero negro de la MTU: si un cortafuegos bloquea el ICMP del paso ②, el portátil nunca se entera.</figcaption></figure><div class="prose"><p>Hay una trampa clásica, el <b>agujero negro de la MTU</b> (<i>PMTU black hole</i>): un cortafuegos mal configurado bloquea todo ICMP «por seguridad», el aviso no llega y las conexiones se cuelgan justo al enviar paquetes grandes. El saludo y los mensajes cortos pasan, y la primera descarga se queda a medias. Por eso el ICMP necesario no se bloquea, y por eso existe una alternativa que no depende de él, PLPMTUD (<a href="https://www.rfc-editor.org/rfc/rfc4821" target="_blank" rel="noopener">RFC 4821</a>), que prueba tamaños con los propios datos.</p></div><div class="lab" id="04-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Fragmentación: cambia la MTU de cada enlace del camino y mira cómo se parte y se reensambla un datagrama</h3></div><p class="hint">Con los valores de partida, el datagrama de 4.000 B llega en 5 fragmentos, como en la figura. Prueba a bajar el enlace 3 a 1.280 B, a encender DF y a activar el descubrimiento de la MTU del camino. Sube la pérdida y compara la probabilidad de perder un datagrama fragmentado con la de uno que cabe en un solo paquete.</p><style>
+[id="04-lab-2"] .ip4b-et{font:600 .82rem var(--f-display);margin:12px 0 4px}
+[id="04-lab-2"] .ip4b-fila{display:flex;gap:2px;min-width:560px;height:34px}
+[id="04-lab-2"] .ip4b-fila span{display:flex;align-items:center;justify-content:center;border-radius:4px;font:600 .68rem var(--f-mono);overflow:hidden;white-space:nowrap;border:1px solid}
+[id="04-lab-2"] .ip4b-fila span:nth-child(odd){background:var(--c-red-s);border-color:var(--c-red);color:var(--c-red)}
+[id="04-lab-2"] .ip4b-fila span:nth-child(even){background:var(--c-tra-s);border-color:var(--c-tra);color:var(--c-tra)}
+[id="04-lab-2"] .ip4b-fila.dfx span{background:var(--warm-soft);border-color:var(--warm);color:var(--warm)}
+[id="04-lab-2"] .ip4b-fila.fin span{background:var(--good-soft);border-color:var(--good);color:var(--good)}
+[id="04-lab-2"] .ip4b-detalle{font:500 .78rem var(--f-mono);color:var(--muted);margin:2px 0 0;min-width:560px}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="ip4b-tam">Tamaño del datagrama del origen</label><output id="ip4b-tam-o"></output><input type="range" id="ip4b-tam" min="100" max="9000" step="20" value="4000"></div>
+  <div class="ctl"><label for="ip4b-m1">MTU del enlace 1 (casa → CGNAT)</label><output id="ip4b-m1-o"></output><input type="range" id="ip4b-m1" min="576" max="9000" step="4" value="1500"></div>
+  <div class="ctl"><label for="ip4b-m2">MTU del enlace 2 (red troncal)</label><output id="ip4b-m2-o"></output><input type="range" id="ip4b-m2" min="576" max="9000" step="4" value="1500"></div>
+  <div class="ctl"><label for="ip4b-m3">MTU del enlace 3 (un túnel, por ejemplo)</label><output id="ip4b-m3-o"></output><input type="range" id="ip4b-m3" min="576" max="9000" step="4" value="1400"></div>
+  <div class="ctl"><label for="ip4b-m4">MTU del enlace 4 (hasta el servidor)</label><output id="ip4b-m4-o"></output><input type="range" id="ip4b-m4" min="576" max="9000" step="4" value="1500"></div>
+  <div class="ctl"><label for="ip4b-p">Pérdida de cada fragmento</label><output id="ip4b-p-o"></output><input type="range" id="ip4b-p" min="0" max="10" step="0.5" value="1"></div>
+</div>
+<div class="btns" role="group" aria-label="Opciones">
+  <button type="button" id="ip4b-df" aria-pressed="false">Bit DF encendido (no fragmentar)</button>
+  <button type="button" id="ip4b-pm" aria-pressed="false">Descubrir la MTU del camino (reenviar con la MTU del ICMP)</button>
+</div>
+<div style="overflow-x:auto"><div id="ip4b-etapas" aria-hidden="true"></div></div>
+<p class="hint">Cada recuadro es un fragmento y su ancho es proporcional a sus bytes de datos. Los tamaños incluyen la cabecera de 20 B. Cada fragmento intermedio lleva datos en múltiplos de 8 B, salvo el último. Con DF encendido, el router que no puede reenviar descarta el datagrama y avisa con ICMP tipo 3, código 4, que trae la MTU del enlace.</p>
+<div class="readout texto" id="ip4b-out" aria-live="polite"></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Encuentra la MTU de tu camino con <code>ping</code> y el bit DF</h3></div><p>Vas a enviar paquetes ICMP con DF encendido y de tamaño creciente hacia un sitio público, hasta que dejen de pasar. Los 28 bytes de más son los 20 de la cabecera IP y los 8 de ICMP.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>ping -n 2 -f -l 1472 example.com</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ping -n 2 -f -l 1473 example.com</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>ping -c 2 -D -s 1472 example.com</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ping -c 2 -D -s 1473 example.com</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ping -c 2 -M do -s 1472 example.com</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ping -c 2 -M do -s 1473 example.com</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Si el primero responde y el segundo dice «Es necesario fragmentar el paquete pero se especificó DF» (o «Message too long»), la MTU de tu camino es 1.500.</span></li><li><span>Si falla incluso con 1472, baja el valor de 20 en 20 hasta que responda. Suma 28 y tendrás la MTU del camino.</span></li></ol><p><b>Qué observar:</b> el tamaño máximo que pasa más 28 es la MTU del enlace más estrecho. Una <b>VPN</b> (<i>Virtual Private Network</i>, red privada virtual), un túnel o PPPoE la bajan (1.492, 1.420...). En el router de la casa verás el mismo límite como el MSS que usan tus conexiones TCP.</p></div></section>
+<section><h2>ICMP: los mensajes de error y cómo <code>traceroute</code> aprovecha el TTL</h2><div class="prose"><p>IP no tiene forma de avisarte de un problema, así que un protocolo acompañante, <b>ICMP</b> (<i>Internet Control Message Protocol</i>, protocolo de mensajes de control de Internet, <a href="https://www.rfc-editor.org/rfc/rfc792" target="_blank" rel="noopener">RFC 792</a>), lleva los avisos. Va dentro de datagramas IP con el protocolo número 1, y no es un protocolo de transporte: lo generan los propios routers y los hosts. Sus mensajes más usados:</p><div class="tbl"><table><thead><tr><th>Tipo</th><th>Código</th><th>Significado</th><th>Quién lo envía</th></tr></thead><tbody><tr><td>8 y 0</td><td>0</td><td>petición y respuesta de eco (lo que usa <code>ping</code>)</td><td>un host y el destino</td></tr><tr><td>3</td><td>0, 1, 3</td><td>destino, host o puerto inalcanzable</td><td>un router o el destino</td></tr><tr><td>3</td><td>4</td><td>fragmentación necesaria y DF encendido</td><td>un router</td></tr><tr><td>11</td><td>0</td><td>tiempo excedido: el TTL llegó a 0</td><td>un router</td></tr></tbody></table></div><p><b><code>traceroute</code></b> es un uso ingenioso de ese último mensaje, inventado por Van Jacobson en 1987. Envía una sonda con TTL 1: el primer router la baja a 0, la descarta y responde ICMP tipo 11 con su dirección de origen. Ya sabes quién es el salto 1. Después envía una con TTL 2, y el segundo router responde. Y así sucesivamente hasta que la sonda llega al destino. En Linux y macOS las sondas son UDP hacia un puerto alto improbable (a partir del 33434), de modo que el destino responde ICMP «puerto inalcanzable», tipo 3, código 3, y esa es la señal de que se llegó. En Windows, <code>tracert</code> usa mensajes de eco ICMP.</p><p>Este es el camino de juguete del extremo A al servidor del chat: el router de la casa (<code>192.168.1.1</code>), el CGNAT de Fibra Ejemplo (<code>100.64.0.1</code>), los tres routers de la red troncal por los que cruza el tráfico (<code>R-B</code>, <code>R-P</code> y <code>R-C</code>), el borde de Nube Ejemplo en la red del IX-CE (<code>192.0.2.20</code>), el borde de su centro de datos (<code>203.0.113.1</code>) y el servidor.</p></div><figure class="fig fig-flujo" id="04-diagrama-5"><div class="lienzo"><svg viewBox="0 0 1060 700" style="min-width:980px" role="img" aria-label="Diagrama de secuencia de traceroute del portátil al servidor del chat. Ocho sondas con TTL de 1 a 8. Cada sonda muere en un salto distinto y ese router responde con un mensaje ICMP de tiempo excedido; la octava llega al servidor, que responde con puerto inalcanzable. Saltos: router de la casa 192.168.1.1, CGNAT 100.64.0.1, R-B, R-P, R-C, el borde de Nube Ejemplo en el IX-CE 192.0.2.20, el borde de su centro de datos 203.0.113.1 y el servidor 203.0.113.10. Los tiempos de ejemplo van de 1,5 ms en el primer salto a 20,0 ms en el último, con un salto grande, de 7,1 a 18,2 ms, entre los dos bordes de Nube Ejemplo. El servidor responde con TTL de llegada 57." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a4d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a4d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a4d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a4d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a4d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a4d-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >TRACEROUTE HACIA CHAT.REDES.EXAMPLE: UNA SONDA POR CADA VALOR DE TTL</text>
+<rect x="18.0" y="36" width="104" height="44" rx="6" class="c-apl" />
+<text x="70.0" y="55.0" class="t t-s t-b" text-anchor="middle" >Portátil</text>
+<text x="70.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >192.168.1.23</text>
+<line x1="70" y1="80" x2="70" y2="650" class="vida"/>
+<rect x="130.0" y="36" width="104" height="44" rx="6" class="c-red" />
+<text x="182.0" y="55.0" class="t t-s t-b" text-anchor="middle" >Router casa</text>
+<text x="182.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >192.168.1.1</text>
+<line x1="182" y1="80" x2="182" y2="650" class="vida"/>
+<rect x="242.0" y="36" width="104" height="44" rx="6" class="c-red" />
+<text x="294.0" y="55.0" class="t t-s t-b" text-anchor="middle" >CGNAT</text>
+<text x="294.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >100.64.0.1</text>
+<line x1="294" y1="80" x2="294" y2="650" class="vida"/>
+<rect x="354.0" y="36" width="104" height="44" rx="6" class="c-red" />
+<text x="406.0" y="55.0" class="t t-s t-b" text-anchor="middle" >R-B</text>
+<text x="406.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >10.255.0.8</text>
+<line x1="406" y1="80" x2="406" y2="650" class="vida"/>
+<rect x="466.0" y="36" width="104" height="44" rx="6" class="c-red" />
+<text x="518.0" y="55.0" class="t t-s t-b" text-anchor="middle" >R-P</text>
+<text x="518.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >10.255.0.2</text>
+<line x1="518" y1="80" x2="518" y2="650" class="vida"/>
+<rect x="578.0" y="36" width="104" height="44" rx="6" class="c-red" />
+<text x="630.0" y="55.0" class="t t-s t-b" text-anchor="middle" >R-C</text>
+<text x="630.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >10.255.0.1</text>
+<line x1="630" y1="80" x2="630" y2="650" class="vida"/>
+<rect x="690.0" y="36" width="104" height="44" rx="6" class="c-red" />
+<text x="742.0" y="55.0" class="t t-s t-b" text-anchor="middle" >IX-CE</text>
+<text x="742.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >192.0.2.20</text>
+<line x1="742" y1="80" x2="742" y2="650" class="vida"/>
+<rect x="802.0" y="36" width="104" height="44" rx="6" class="c-red" />
+<text x="854.0" y="55.0" class="t t-s t-b" text-anchor="middle" >Nube Ejemplo</text>
+<text x="854.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >203.0.113.1</text>
+<line x1="854" y1="80" x2="854" y2="650" class="vida"/>
+<rect x="914.0" y="36" width="104" height="44" rx="6" class="c-apl" />
+<text x="966.0" y="55.0" class="t t-s t-b" text-anchor="middle" >Servidor</text>
+<text x="966.0" y="69.0" class="t t-xs t-m" text-anchor="middle" >203.0.113.10</text>
+<line x1="966" y1="80" x2="966" y2="650" class="vida"/>
+<line x1="74" y1="120" x2="178" y2="120" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4d-tra)"/>
+<text x="126.0" y="114" class="t t-xs t-b" text-anchor="middle" >sonda TTL=1</text>
+<line x1="178" y1="142" x2="74" y2="142" class="ln ln-d s-enl" style="stroke-width:1.6" marker-end="url(#a4d-enl)"/>
+<text x="136.0" y="160" class="t t-xs t-m" text-anchor="middle" >ICMP 11 (tiempo excedido) · 1,5 ms</text>
+<line x1="74" y1="182" x2="290" y2="182" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4d-tra)"/>
+<text x="182.0" y="176" class="t t-xs t-b" text-anchor="middle" >sonda TTL=2</text>
+<line x1="290" y1="204" x2="74" y2="204" class="ln ln-d s-enl" style="stroke-width:1.6" marker-end="url(#a4d-enl)"/>
+<text x="192.0" y="222" class="t t-xs t-m" text-anchor="middle" >ICMP 11 (tiempo excedido) · 4,8 ms</text>
+<line x1="74" y1="244" x2="402" y2="244" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4d-tra)"/>
+<text x="238.0" y="238" class="t t-xs t-b" text-anchor="middle" >sonda TTL=3</text>
+<line x1="402" y1="266" x2="74" y2="266" class="ln ln-d s-enl" style="stroke-width:1.6" marker-end="url(#a4d-enl)"/>
+<text x="238.0" y="284" class="t t-xs t-m" text-anchor="middle" >ICMP 11 (tiempo excedido) · 5,4 ms</text>
+<line x1="74" y1="306" x2="514" y2="306" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4d-tra)"/>
+<text x="294.0" y="300" class="t t-xs t-b" text-anchor="middle" >sonda TTL=4</text>
+<line x1="514" y1="328" x2="74" y2="328" class="ln ln-d s-enl" style="stroke-width:1.6" marker-end="url(#a4d-enl)"/>
+<text x="294.0" y="346" class="t t-xs t-m" text-anchor="middle" >ICMP 11 (tiempo excedido) · 5,9 ms</text>
+<line x1="74" y1="368" x2="626" y2="368" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4d-tra)"/>
+<text x="350.0" y="362" class="t t-xs t-b" text-anchor="middle" >sonda TTL=5</text>
+<line x1="626" y1="390" x2="74" y2="390" class="ln ln-d s-enl" style="stroke-width:1.6" marker-end="url(#a4d-enl)"/>
+<text x="350.0" y="408" class="t t-xs t-m" text-anchor="middle" >ICMP 11 (tiempo excedido) · 6,4 ms</text>
+<line x1="74" y1="430" x2="738" y2="430" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4d-tra)"/>
+<text x="406.0" y="424" class="t t-xs t-b" text-anchor="middle" >sonda TTL=6</text>
+<line x1="738" y1="452" x2="74" y2="452" class="ln ln-d s-enl" style="stroke-width:1.6" marker-end="url(#a4d-enl)"/>
+<text x="406.0" y="470" class="t t-xs t-m" text-anchor="middle" >ICMP 11 (tiempo excedido) · 7,1 ms</text>
+<line x1="74" y1="492" x2="850" y2="492" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4d-tra)"/>
+<text x="462.0" y="486" class="t t-xs t-b" text-anchor="middle" >sonda TTL=7</text>
+<line x1="850" y1="514" x2="74" y2="514" class="ln ln-d s-enl" style="stroke-width:1.6" marker-end="url(#a4d-enl)"/>
+<text x="462.0" y="532" class="t t-xs t-m" text-anchor="middle" >ICMP 11 (tiempo excedido) · 18,2 ms</text>
+<line x1="74" y1="554" x2="962" y2="554" class="ln s-apl" style="stroke-width:1.8" marker-end="url(#a4d-apl)"/>
+<text x="518.0" y="548" class="t t-xs t-b" text-anchor="middle" >sonda TTL=8</text>
+<line x1="962" y1="576" x2="74" y2="576" class="ln ln-d s-enl" style="stroke-width:1.6" marker-end="url(#a4d-enl)"/>
+<text x="518.0" y="594" class="t t-xs t-m" text-anchor="middle" >ICMP 3, código 3 (puerto inalcanzable) · 20,0 ms · TTL de llegada 57</text>
+<text x="20" y="668" class="t t-xs t-m" text-anchor="start" >Salto 6: 192.0.2.20, el borde de Nube Ejemplo en la red del IX-CE. Salto 7: 203.0.113.1, el borde de su centro de datos, a unos 1.000 km.</text>
+<text x="20" y="686" class="t t-xs t-m" text-anchor="start" >Tiempos de ejemplo: casi todos son del acceso; el salto de 7,1 a 18,2 ms es el tramo de 1.000 km (10 ms de ida y vuelta de propagación).</text>
+</svg></div><figcaption><b><code>traceroute</code> del portátil al servidor del chat.</b> Ocho sondas, una por cada valor de TTL. Cada sonda (flecha continua) muere en el salto cuyo número es su TTL, y ese salto responde con ICMP (flecha punteada). La octava llega al servidor, que responde «puerto inalcanzable» con TTL de llegada 57 (los 64 con que sale menos los 7 routers del camino de vuelta). Los tiempos son de ejemplo y casi todos salen del acceso; el único salto grande es el 7, de 7,1 a 18,2 ms (11,1 ms): son los 1.000 km hasta el centro de datos, 10 ms de ida y vuelta de propagación y el resto de colas y procesamiento.</figcaption></figure><div class="prose"><p>Hay que leer los resultados con cuidado. Algunos routers no responden ICMP o lo hacen con baja prioridad, y verás asteriscos o tiempos inflados en un salto que en realidad reenvía bien. Los caminos de ida y de vuelta pueden ser distintos. Y los routers con balanceo por flujo pueden enviar sondas consecutivas por rutas distintas. El capítulo 14 trata esas trampas con más detalle.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira los saltos hasta un sitio lejano con <code>traceroute</code></h3></div><p>Vas a ver, uno por uno, los routers que atraviesa tu tráfico. Es de solo lectura; usa <code>-n</code> o <code>-d</code> para no esperar a que resuelva nombres.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>tracert -d example.com</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>traceroute -n example.com</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Anota cuántos saltos hay y en qué salto el tiempo da un salto grande.</span></li><li><span>Repite con un sitio de otro continente (por ejemplo, el dominio de una universidad australiana) y compara el número de saltos y el tiempo del último.</span></li></ol><p><b>Qué observar:</b> cada línea es un router que descartó una sonda al llegar su TTL a cero y te avisó por ICMP. El primer salto suele ser el router de tu casa y, si estás tras un CGNAT, el segundo tiene una dirección de <code>100.64.0.0/10</code>. Los asteriscos no significan que el camino falle: ese router no responde sondas. Si el tiempo salta de 5 a 150 ms en un salto, ahí está un enlace transoceánico (5 µs por kilómetro de fibra).</p></div></section>
+<section><h2>IPv6: la cabecera simplificada, las cabeceras de extensión y la autoconfiguración</h2><div class="prose"><p>Con 32 bits hay unas 4.300 millones de direcciones, y ya no alcanzan: la reserva libre de IANA (<i>Internet Assigned Numbers Authority</i>) se agotó en febrero de 2011. Los operadores se salvan con el CGNAT del capítulo 12, pero eso pone a miles de clientes detrás de una sola dirección. <b>IPv6</b> (<a href="https://www.rfc-editor.org/rfc/rfc8200" target="_blank" rel="noopener">RFC 8200</a>) usa direcciones de 128 bits: 3,4·10³⁸. Se escriben en ocho grupos de cuatro cifras hexadecimales, con <code>::</code> para comprimir una secuencia de ceros: <code>2001:db8:c0de::10</code> es el servidor del chat.</p><p>La cabecera de IPv6 es más simple que la de IPv4, aunque las direcciones sean cuatro veces más largas. Tiene tamaño fijo de 40 bytes, sin IHL. Perdió la suma de verificación, la fragmentación en los routers y las opciones. Ganó una <b>etiqueta de flujo</b> (<i>flow label</i>, 20 bits) para que los routers agrupen los paquetes de una misma conversación sin mirar el transporte. El TTL se llama ahora <b>límite de saltos</b> (<i>hop limit</i>) y el campo de protocolo, <b>siguiente cabecera</b> (<i>next header</i>).</p></div><figure class="fig fig-esquema" id="04-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:820px" role="img" aria-label="Cabecera IPv6 fija de 40 bytes de un datagrama del chat. Fila 1: versión 6, clase de tráfico 0 y etiqueta de flujo de 20 bits. Fila 2: longitud de datos 25, siguiente cabecera 6 (TCP), límite de saltos 64. Direcciones de origen 2001:db8:fe12:3400:0:ff:fe00:23 y de destino 2001:db8:c0de::10, de 128 bits cada una. A la derecha, lo que desapareció respecto de IPv4: IHL, fragmentación, suma de verificación y opciones." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a4e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a4e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a4e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a4e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a4e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a4e-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >CABECERA IPV6 (40 BYTES): MÁS SIMPLE QUE LA DE IPV4 AUNQUE LAS DIRECCIONES SEAN CUATRO VECES MÁS LARGAS</text>
+<rect x="20" y="62" width="72" height="48" rx="6" class="c-red" />
+<text x="56.0" y="82" class="t t-xs t-b" text-anchor="middle" >Ver.</text>
+<text x="56.0" y="98" class="t t-xs t-mono" text-anchor="middle" >6</text>
+<rect x="92" y="62" width="144" height="48" rx="6" class="c-red" />
+<text x="164.0" y="82" class="t t-s t-b" text-anchor="middle" >Clase de tráfico</text>
+<text x="164.0" y="98" class="t t-xs t-mono" text-anchor="middle" >0x00</text>
+<rect x="236" y="62" width="360" height="48" rx="6" class="c-red" />
+<text x="416.0" y="82" class="t t-s t-b" text-anchor="middle" >Etiqueta de flujo</text>
+<text x="416.0" y="98" class="t t-xs t-mono" text-anchor="middle" >0x00000</text>
+<rect x="20" y="116" width="288" height="48" rx="6" class="c-red" />
+<text x="164.0" y="136" class="t t-s t-b" text-anchor="middle" >Longitud de datos</text>
+<text x="164.0" y="152" class="t t-xs t-mono" text-anchor="middle" >25 B</text>
+<rect x="308" y="116" width="144" height="48" rx="6" class="c-fis" />
+<text x="380.0" y="136" class="t t-s t-b" text-anchor="middle" >Sig. cabecera</text>
+<text x="380.0" y="152" class="t t-xs t-mono" text-anchor="middle" >6 = TCP</text>
+<rect x="452" y="116" width="144" height="48" rx="6" class="c-fis" />
+<text x="524.0" y="136" class="t t-s t-b" text-anchor="middle" >Límite de saltos</text>
+<text x="524.0" y="152" class="t t-xs t-mono" text-anchor="middle" >64</text>
+<rect x="20" y="170" width="576" height="102" rx="6" class="c-apl" />
+<text x="308" y="210" class="t t-s t-b" text-anchor="middle" >Dirección de origen, 128 bits</text>
+<text x="308" y="232" class="t t-s t-mono" text-anchor="middle" >2001:db8:fe12:3400:0:ff:fe00:23</text>
+<rect x="20" y="278" width="576" height="102" rx="6" class="c-apl" />
+<text x="308" y="318" class="t t-s t-b" text-anchor="middle" >Dirección de destino, 128 bits</text>
+<text x="308" y="340" class="t t-s t-mono" text-anchor="middle" >2001:db8:c0de::10</text>
+<text x="20" y="54" class="t t-xs t-m" text-anchor="start" >bit 0</text>
+<text x="596" y="54" class="t t-xs t-m" text-anchor="end" >31</text>
+<rect x="20" y="386" width="576" height="48" rx="6" class="c-tra" />
+<text x="308" y="414" class="t t-s t-b" text-anchor="middle" >Datos: segmento TCP (o cabeceras de extensión encadenadas)</text>
+<text x="640" y="74" class="t t-s t-b" text-anchor="start" >Respecto de IPv4 ya no hay:</text>
+<text x="640" y="98" class="t t-xs" text-anchor="start" >IHL: la cabecera siempre mide 40 B</text>
+<text x="640" y="118" class="t t-xs" text-anchor="start" >Identificación, flags y desplazamiento:</text>
+<text x="640" y="138" class="t t-xs" text-anchor="start" >  solo el origen fragmenta (cabecera de extensión)</text>
+<text x="640" y="158" class="t t-xs" text-anchor="start" >Suma de verificación: la hacen TCP y el enlace</text>
+<text x="640" y="178" class="t t-xs" text-anchor="start" >Opciones: pasan a cabeceras de extensión</text>
+<text x="640" y="198" class="t t-xs" text-anchor="start" >Los routers nunca fragmentan</text>
+<text x="640" y="250" class="t t-s t-b" text-anchor="start" >Siguiente cabecera encadena extensiones:</text>
+<text x="640" y="274" class="t t-xs" text-anchor="start" >IPv6 → Saltos → Enrutamiento → Fragmento</text>
+<text x="640" y="294" class="t t-xs" text-anchor="start" >→ Destino → TCP; los routers solo</text>
+<text x="640" y="314" class="t t-xs" text-anchor="start" >leen la de «saltos» si existe.</text>
+<text x="640" y="334" class="t t-xs" text-anchor="start" >MTU mínima obligatoria: 1.280 B</text>
+</svg></div><figcaption><b>La cabecera IPv6 de 40 bytes del mismo paquete del chat.</b> La dirección de origen es la del portátil con un identificador de interfaz derivado de su <b>MAC</b> (<i>Media Access Control</i>, la dirección física de la tarjeta de red; por simplicidad); la de destino es el servidor. A la derecha, qué desapareció respecto de IPv4 y cómo se encadenan las cabeceras de extensión.</figcaption></figure><div class="prose"><p>Las <b>cabeceras de extensión</b> (<i>extension headers</i>) reemplazan a las opciones: se encadenan con el campo «siguiente cabecera» (saltos, enrutamiento, fragmento, destino) y los routers solo leen la de «opciones de salto a salto», si existe. Si un paquete es más grande que la MTU, solo el origen puede fragmentarlo, con la cabecera de extensión de fragmento; por eso IPv6 exige una MTU mínima de 1.280 bytes y depende de PMTUD. Cerca de la mitad de los usuarios que llegan a Google lo hacen ya por IPv6, según sus estadísticas públicas.</p><p>Lo más cómodo de IPv6 es la <b>autoconfiguración sin estado</b> (<i>Stateless Address Autoconfiguration</i>, SLAAC, <a href="https://www.rfc-editor.org/rfc/rfc4862" target="_blank" rel="noopener">RFC 4862</a>). En la casa, Fibra Ejemplo delega un prefijo <code>2001:db8:fe12:3400::/56</code>; el router de la casa toma un <code>/64</code> de ellos para la red local. El portátil no necesita preguntarle a un servidor qué dirección usar: manda una <b>solicitud de router</b> (<i>Router Solicitation</i>) a la dirección de multidifusión de todos los routers, el router responde con un <b>anuncio de router</b> (<i>Router Advertisement</i>) con el prefijo, y el portátil forma su dirección con ese prefijo y un identificador de 64 bits. Antes de usarla, verifica con una <b>solicitud de vecino</b> (<i>Neighbor Solicitation</i>, el reemplazo del <b>ARP</b>, <i>Address Resolution Protocol</i>, protocolo de resolución de direcciones del capítulo 3) que nadie más la tenga: es la detección de direcciones duplicadas (<i>Duplicate Address Detection</i>, DAD). Los sistemas operativos modernos eligen el identificador al azar y lo cambian cada cierto tiempo, para que nadie rastree tu equipo por su dirección física.</p></div></section>
+<section><h2>DHCP en una línea y por qué IPv6 casi no lo necesita</h2><div class="prose"><p>En IPv4 la dirección la entrega <b>DHCP</b> (<i>Dynamic Host Configuration Protocol</i>, protocolo de configuración dinámica de hosts, <a href="https://www.rfc-editor.org/rfc/rfc2131" target="_blank" rel="noopener">RFC 2131</a>) con cuatro mensajes, que se recuerdan con la sigla DORA (<i>Discover, Offer, Request, Ack</i>): el portátil, que aún no tiene dirección, grita <b>DISCOVER</b> a todos; el servidor (aquí, el router de la casa) ofrece con <b>OFFER</b> una dirección con un tiempo de arriendo; el portátil la acepta con <b>REQUEST</b> y el servidor la confirma con <b>ACK</b>, junto con la puerta de enlace y el DNS. Todo viaja en UDP, del puerto 68 al 67. En IPv6 las funciones del DHCP, dar prefijo y puerta de enlace, las cubre el anuncio de router; solo se usa DHCPv6 cuando se quiere asignar direcciones a mano o entregar otros datos.</p></div><figure class="fig fig-flujo" id="04-diagrama-7"><div class="lienzo"><svg viewBox="0 0 1000 520" style="min-width:900px" role="img" aria-label="Dos flujos de autoconfiguración. A la izquierda, DHCP de IPv4 en cuatro mensajes: DISCOVER del portátil a todos, OFFER del router con 192.168.1.23, REQUEST y ACK. A la derecha, autoconfiguración de IPv6: solicitud de router, anuncio de router con el prefijo 2001:db8:fe12:3400::/64, y solicitud de vecino para detectar direcciones duplicadas." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a4f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="a4f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="a4f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="a4f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="a4f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="a4f-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start" >CÓMO OBTIENE SU DIRECCIÓN EL PORTÁTIL: DHCP EN IPV4 Y AUTOCONFIGURACIÓN SIN ESTADO EN IPV6</text>
+<text x="250" y="50" class="t t-s t-b" text-anchor="middle" >IPv4: DHCP, UDP 68 → 67 (DORA)</text>
+<text x="750" y="50" class="t t-s t-b" text-anchor="middle" >IPv6: SLAAC con ICMPv6</text>
+<rect x="40.0" y="60" width="120" height="44" rx="6" class="c-apl" />
+<text x="100.0" y="79.0" class="t t-s t-b" text-anchor="middle" >Portátil</text>
+<text x="100.0" y="93.0" class="t t-xs t-m" text-anchor="middle" >sin dirección</text>
+<line x1="100" y1="104" x2="100" y2="500" class="vida"/>
+<rect x="340.0" y="60" width="120" height="44" rx="6" class="c-red" />
+<text x="400.0" y="79.0" class="t t-s t-b" text-anchor="middle" >Router de la casa</text>
+<text x="400.0" y="93.0" class="t t-xs t-m" text-anchor="middle" >192.168.1.1</text>
+<line x1="400" y1="104" x2="400" y2="500" class="vida"/>
+<rect x="540.0" y="60" width="120" height="44" rx="6" class="c-apl" />
+<text x="600.0" y="79.0" class="t t-s t-b" text-anchor="middle" >Portátil</text>
+<text x="600.0" y="93.0" class="t t-xs t-m" text-anchor="middle" >fe80::ff:fe00:23</text>
+<line x1="600" y1="104" x2="600" y2="500" class="vida"/>
+<rect x="840.0" y="60" width="120" height="44" rx="6" class="c-red" />
+<text x="900.0" y="79.0" class="t t-s t-b" text-anchor="middle" >Router de la casa</text>
+<text x="900.0" y="93.0" class="t t-xs t-m" text-anchor="middle" >fe80::1</text>
+<line x1="900" y1="104" x2="900" y2="500" class="vida"/>
+<line x1="104" y1="150" x2="396" y2="150" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a4f-enl)"/>
+<text x="250.0" y="142" class="t t-s t-b k-enl" text-anchor="middle" >① DISCOVER</text>
+<text x="250.0" y="166" class="t t-xs t-mono" text-anchor="middle" >0.0.0.0 → 255.255.255.255</text>
+<line x1="396" y1="230" x2="104" y2="230" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a4f-red)"/>
+<text x="250.0" y="222" class="t t-s t-b k-red" text-anchor="middle" >② OFFER</text>
+<text x="250.0" y="246" class="t t-xs t-mono" text-anchor="middle" >te ofrezco 192.168.1.23, 24 h</text>
+<line x1="104" y1="310" x2="396" y2="310" class="ln s-enl" style="stroke-width:1.8" marker-end="url(#a4f-enl)"/>
+<text x="250.0" y="302" class="t t-s t-b k-enl" text-anchor="middle" >③ REQUEST</text>
+<text x="250.0" y="326" class="t t-xs t-mono" text-anchor="middle" >acepto 192.168.1.23</text>
+<line x1="396" y1="390" x2="104" y2="390" class="ln s-red" style="stroke-width:1.8" marker-end="url(#a4f-red)"/>
+<text x="250.0" y="382" class="t t-s t-b k-red" text-anchor="middle" >④ ACK</text>
+<text x="250.0" y="406" class="t t-xs t-mono" text-anchor="middle" >confirmado; puerta 192.168.1.1, DNS</text>
+<line x1="604" y1="150" x2="896" y2="150" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4f-tra)"/>
+<text x="750.0" y="142" class="t t-s t-b k-tra" text-anchor="middle" >① Router Solicitation</text>
+<text x="750.0" y="166" class="t t-xs t-mono" text-anchor="middle" >a ff02::2 (todos los routers)</text>
+<line x1="896" y1="230" x2="604" y2="230" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4f-tra)"/>
+<text x="750.0" y="222" class="t t-s t-b k-tra" text-anchor="middle" >② Router Advertisement</text>
+<text x="750.0" y="246" class="t t-xs t-mono" text-anchor="middle" >prefijo 2001:db8:fe12:3400::/64, bandera A</text>
+<line x1="604" y1="310" x2="896" y2="310" class="ln s-tra" style="stroke-width:1.8" marker-end="url(#a4f-tra)"/>
+<text x="750.0" y="302" class="t t-s t-b k-tra" text-anchor="middle" >③ Neighbor Solicitation</text>
+<text x="750.0" y="326" class="t t-xs t-mono" text-anchor="middle" >¿alguien tiene ya ...:ff:fe00:23? (DAD)</text>
+<text x="750" y="390" class="t t-s t-b" text-anchor="middle" >④ sin respuesta: dirección única</text>
+<text x="750" y="408" class="t t-xs t-mono" text-anchor="middle" >2001:db8:fe12:3400:0:ff:fe00:23 queda activa</text>
+<text x="250" y="450" class="t t-xs t-m" text-anchor="middle" >DHCP: un servidor lleva la cuenta de quién tiene qué.</text>
+<text x="750" y="450" class="t t-xs t-m" text-anchor="middle" >SLAAC: sin servidor; el prefijo viene en el anuncio del router.</text>
+<text x="750" y="468" class="t t-xs t-m" text-anchor="middle" >(los sistemas modernos usan un identificador aleatorio, no la MAC)</text>
+</svg></div><figcaption><b>Dos formas de recibir una dirección.</b> A la izquierda, los cuatro mensajes DHCP del portátil con el router de la casa, que entrega <code>192.168.1.23</code>. A la derecha, la autoconfiguración de IPv6: el router anuncia el prefijo y el portátil forma la dirección y verifica que no esté repetida. La diferencia clave: DHCP lleva una lista de quién tiene qué; SLAAC no guarda estado en ningún servidor.</figcaption></figure><div class="caso"><b>Un caso real</b><p>Un operador de fibra al hogar (<i>FTTH</i>, <i>fiber to the home</i>) de la región recibió quejas de que las videollamadas de unos pocos clientes se congelaban, pero la navegación normal iba bien. Los clientes afectados usaban una VPN corporativa cuyo túnel tenía una MTU de 1.400 bytes. Un cortafuegos del operador descartaba todo ICMP, así que los avisos «fragmentación necesaria» nunca llegaban a los emisores: los paquetes pequeños pasaban y los grandes desaparecían. El equipo no tocó la VPN: permitió los tipos de ICMP necesarios y ajustó el MSS en el router de acceso para que las conexiones TCP nunca superaran los 1.360 bytes de datos. Un <code>ping</code> con DF y tamaño creciente habría dado la causa en un minuto.</p></div><div class="ml"><b>En la práctica</b><p><b>Para diagnosticar conectividad, trabaja de abajo arriba y con paquetes de varios tamaños.</b> <code>ping</code> con paquetes chicos y luego grandes con DF encendido separa los problemas de MTU de los de enrutamiento. <code>traceroute</code> ubica en qué salto aumenta el tiempo o se pierde el paquete. Y nunca bloquees ICMP en bloque: deja pasar al menos los tipos 3 (inalcanzable y fragmentación), 11 (tiempo excedido) y, en IPv6, los de descubrimiento de vecinos.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Reenviar es <b>buscar el prefijo más largo que coincide con el destino</b>, y agregar prefijos es lo que hace que la tabla de Internet quepa en un router. IP no promete nada: cada datagrama lleva su origen y su destino, y cada router lo decide solo, en una tabla, sin recordar la conversación. El TTL evita que un bucle sea eterno, ICMP avisa de los problemas (y <code>traceroute</code> los usa para dibujar el camino), la fragmentación se evita descubriendo la MTU del camino, e IPv6 simplifica la cabecera y autoconfigura las direcciones.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>Un router tiene las rutas <code>198.51.100.0/24 → R-P</code>, <code>198.51.100.0/25 → R-V</code> y <code>0.0.0.0/0 → tránsito</code>. ¿Por dónde sale <code>198.51.100.30</code> y por dónde <code>198.51.100.200</code>?</summary><p><code>198.51.100.30</code> coincide con el <code>/0</code>, el <code>/24</code> y el <code>/25</code>: gana el <code>/25</code> y sale hacia R-V. <code>198.51.100.200</code> queda fuera del <code>/25</code> (las direcciones de 128 a 255), así que gana el <code>/24</code> y sale hacia R-P.</p></details><details><summary>¿Por qué el TTL baja en cada router y qué pasa al llegar a 0?</summary><p>Para que un paquete atrapado en un bucle de enrutamiento no circule para siempre: cuando llega a 0, el router lo descarta y avisa al origen con ICMP tipo 11. <code>traceroute</code> aprovecha ese aviso para descubrir cada salto.</p></details><details><summary>Un datagrama de 3.980 bytes de datos pasa por un enlace de MTU 1.500. ¿Cuántos fragmentos son y con qué desplazamientos?</summary><p>Tres: datos de 1.480, 1.480 y 1.020 bytes, con desplazamientos 0, 185 y 370 (en bloques de 8 bytes); los dos primeros con MF = 1 y el último con MF = 0.</p></details><details><summary>¿Por qué la fragmentación empeora la pérdida?</summary><p>Porque basta perder un fragmento para perder el datagrama entero. Con una pérdida de 1 % por fragmento, un datagrama de cinco fragmentos se pierde 4,9 % de las veces, no 1 %.</p></details><details><summary>¿Por qué un trie binario encuentra la ruta en 32 pasos o menos aunque la tabla tenga un millón de prefijos?</summary><p>Porque cada nivel consume un bit de la dirección, y una dirección IPv4 tiene 32 bits. El costo depende de la longitud de la dirección y no del número de rutas.</p></details><details><summary>¿Qué cambia en la cabecera de IPv6 respecto de IPv4?</summary><p>Pasa a un tamaño fijo de 40 bytes: ya no hay IHL, fragmentación en los routers, suma de verificación ni opciones (estas son cabeceras de extensión), y gana una etiqueta de flujo.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es un ataque de fragmentos que se solapan (<i>overlapping fragments</i>, como «Teardrop») y cómo evitan hoy los sistemas el reensamblado ambiguo?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc5722" target="_blank" rel="noopener">RFC 5722</a> overlapping IPv6 fragments» y «Teardrop attack».</small></li><li>¿Qué direcciones reserva IPv4 para usos especiales (<code>127.0.0.0/8</code>, <code>169.254.0.0/16</code>, <code>100.64.0.0/10</code>) y por qué?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc6890" target="_blank" rel="noopener">RFC 6890</a> special-purpose address registry».</small></li><li>¿Cómo hacen los routers para rechazar un paquete con una dirección de origen falsa (<i>ingress filtering</i>, BCP 38 y uRPF)?<small>Pista: busca «BCP 38 <a href="https://www.rfc-editor.org/rfc/rfc2827" target="_blank" rel="noopener">RFC 2827</a>» y «unicast reverse path forwarding».</small></li><li>¿Por qué el <a href="https://www.rfc-editor.org/rfc/rfc1624" target="_blank" rel="noopener">RFC 1624</a> tuvo que corregir el cálculo incremental de la suma de verificación del <a href="https://www.rfc-editor.org/rfc/rfc1141" target="_blank" rel="noopener">RFC 1141</a>, y qué caso del «cero negativo» fallaba?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc1624" target="_blank" rel="noopener">RFC 1624</a> incremental Internet checksum negative zero».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc791" target="_blank" rel="noopener">RFC 791, Internet Protocol <small>la especificación original de IPv4, de 1981, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc8200" target="_blank" rel="noopener">RFC 8200, Internet Protocol, Version 6 <small>la especificación vigente de IPv6, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc1191" target="_blank" rel="noopener">RFC 1191, Path MTU Discovery <small>el descubrimiento de la MTU del camino y el ICMP «fragmentación necesaria», en inglés</small></a><a class="vid" href="https://book.systemsapproach.org/internetworking/basic-ip.html" target="_blank" rel="noopener">Computer Networks: A Systems Approach, «Basic Internetworking (IP)» <small>Peterson y Davie, abierto, en inglés</small></a><a class="vid" href="https://www.google.com/intl/en/ipv6/statistics.html" target="_blank" rel="noopener">Estadísticas de IPv6 de Google <small>cuántos usuarios llegan por IPv6, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="04-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const ORIG=[['0.0.0.0/0','tránsito'],['198.51.100.0/24','R-P'],['198.51.100.0/25','R-V'],['198.51.100.128/26','R-P'],['203.0.113.0/24','IX-CE'],['198.51.100.53/32','local']];
+let tabla=ORIG.map(r=>r.slice());
+function aInt(s){const p=s.trim().split('.');if(p.length!==4)return null;let v=0;for(const q of p){if(!/^\d{1,3}$/.test(q)||+q>255)return null;v=v*256+(+q);}return v;}
+function bits(v){let s='';for(let i=31;i>=0;i--)s+=Math.floor(v/Math.pow(2,i))%2;return s;}
+function pref(s){const m=s.trim().match(/^([\d.]+)\/(\d{1,2})$/);if(!m)return null;const v=aInt(m[1]),l=+m[2];if(v===null||l>32)return null;return {b:bits(v).slice(0,l),l:l};}
+function construir(){
+  const rz={h:[null,null],r:null};
+  tabla.forEach(([p,nh],i)=>{const q=pref(p);let n=rz;for(const c of q.b){const k=+c;if(!n.h[k])n.h[k]={h:[null,null],r:null};n=n.h[k];}n.r={nh:nh,l:q.l,i:i};});
+  return rz;
+}
+function nf(x){return String(x);}
+function dibujar(){
+  const ip=aInt($('#ip4a-ip').value);
+  const tb=$('#ip4a-filas');tb.innerHTML='';
+  if(ip===null){$('#ip4a-out').innerHTML='<span>Escribe una dirección IPv4 válida, por ejemplo 198.51.100.130.</span>';$('#ip4a-bits').innerHTML='';return;}
+  const b=bits(ip),rz=construir();
+  let n=rz,mejor=rz.r,visitados=1,prof=0;
+  for(let d=0;d<32;d++){const nx=n.h[+b[d]];if(!nx)break;n=nx;visitados++;prof=d+1;if(n.r)mejor=n.r;}
+  tabla.forEach(([p,nh],i)=>{
+    const q=pref(p);const coincide=b.startsWith(q.b);
+    const tr=document.createElement('tr');
+    tr.className=(mejor&&mejor.i===i)?'gana':(coincide?'ok':'');
+    tr.innerHTML='<td>'+p+'</td><td>'+nh+'</td><td>'+(coincide?(mejor&&mejor.i===i?'sí, la más larga':'sí'):'no')+'</td><td><button type="button" data-del="'+i+'" aria-label="Quitar '+p+'">×</button></td>';
+    tb.appendChild(tr);
+  });
+  tb.querySelectorAll('[data-del]').forEach(x=>x.addEventListener('click',()=>{tabla.splice(+x.dataset.del,1);dibujar();}));
+  const L=mejor?mejor.l:0;
+  const bs=$('#ip4a-bits');bs.innerHTML='';
+  for(let i=0;i<32;i++){const e=document.createElement('i');e.textContent=b[i];if(i<L)e.className='m';else if(i===L&&L<32&&mejor)e.className='g';bs.appendChild(e);}
+  const cand=tabla.filter(([p])=>b.startsWith(pref(p).b)).length;
+  let m;
+  if(!mejor){m='Ninguna ruta coincide y no hay ruta por omisión: el router descartaría el datagrama y respondería con ICMP «destino inalcanzable».';}
+  else{
+    m='Gana <b>'+tabla[mejor.i][0]+'</b> → <b>'+mejor.nh+'</b>: '+cand+' prefijo'+(cand===1?'':'s')+' coincide'+(cand===1?'':'n')+' y el más largo ('+mejor.l+' bits) decide. El trie bajó '+prof+' nivel'+(prof===1?'':'es')+' y visitó '+visitados+' nodos (como máximo 33, tenga la tabla 6 prefijos o un millón). ';
+    if(cand>1)m+='Sin la regla del prefijo más largo, el primero de la lista (la ruta por omisión) habría ganado y el datagrama saldría por el lugar equivocado.';
+    else m+='Aquí solo coincide una ruta.';
+  }
+  $('#ip4a-out').innerHTML='<span>'+m+'</span>';
+}
+raiz.querySelectorAll('[data-ip]').forEach(x=>x.addEventListener('click',()=>{$('#ip4a-ip').value=x.dataset.ip;dibujar();}));
+$('#ip4a-ip').addEventListener('input',dibujar);
+$('#ip4a-add').addEventListener('click',()=>{
+  const q=pref($('#ip4a-np').value);if(!q){$('#ip4a-out').innerHTML='<span>Prefijo no válido: usa la forma 198.51.100.64/26.</span>';return;}
+  const v=aInt($('#ip4a-np').value.split('/')[0]);const norm=bits(v).slice(0,q.l);
+  const t=tabla.findIndex(([p])=>pref(p).b===norm&&pref(p).l===q.l);
+  const txt=$('#ip4a-np').value.trim();
+  if(t>=0)tabla[t][1]=$('#ip4a-nh').value;else tabla.push([txt,$('#ip4a-nh').value]);
+  dibujar();
+});
+$('#ip4a-reset').addEventListener('click',()=>{tabla=ORIG.map(r=>r.slice());dibujar();});
+dibujar();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="04-lab-2"]');
+const $=s=>raiz.querySelector(s);
+function nf(x,d){const s=x.toFixed(d||0).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');}
+function frag(its,mtu){const out=[];its.forEach(f=>{const maxp=Math.floor((mtu-20)/8)*8;if(f.n+20<=mtu){out.push(f);return;}let o=f.o,r=f.n;while(r>0){const n=Math.min(maxp,r);const ult=(r===n);out.push({o:o,n:n,mf:(!ult||f.mf)?1:0});o+=n;r-=n;}});return out;}
+const DF=()=>$('#ip4b-df').getAttribute('aria-pressed')==='true';
+const PM=()=>$('#ip4b-pm').getAttribute('aria-pressed')==='true';
+function fila(frs,total,cls){
+  const d=document.createElement('div');d.className='ip4b-fila '+(cls||'');
+  frs.forEach(f=>{const s=document.createElement('span');s.style.flex=Math.max(f.n,40)+' 1 0';s.textContent=f.n>=300?nf(f.n+20)+' B':'';s.title='datos '+f.n+' B, desplazamiento '+f.o/8+', MF '+f.mf;d.appendChild(s);});
+  return d;
+}
+function calc(){
+  let tam=+$('#ip4b-tam').value;const M=[1,2,3,4].map(i=>+$('#ip4b-m'+i).value);const p=+$('#ip4b-p').value/100;
+  $('#ip4b-tam-o').textContent=nf(tam)+' B';M.forEach((m,i)=>$('#ip4b-m'+(i+1)+'-o').textContent=nf(m)+' B');$('#ip4b-p-o').textContent=nf(+$('#ip4b-p').value,1).replace(',0','')+' %';
+  const df=DF(),pm=PM();
+  const mtuCam=Math.min.apply(null,M);
+  const et=$('#ip4b-etapas');et.innerHTML='';
+  function titulo(t){const e=document.createElement('div');e.className='ip4b-et';e.textContent=t;et.appendChild(e);}
+  let msg='',descartado=false,icmp=0,idx=0;
+  if(df&&tam>M[0]){ /* el propio origen no puede enviar */ }
+  let largo=tam;
+  if(df&&pm&&tam>mtuCam){largo=mtuCam;}
+  let its=[{o:0,n:largo-20,mf:0}];
+  titulo('Origen: datagrama de '+nf(largo)+' B'+(largo!==tam?' (ajustado a la MTU del camino, '+nf(mtuCam)+' B)':''));
+  et.appendChild(fila(its,largo));
+  let etiqueta=['Después del enlace 1','Después del enlace 2','Después del enlace 3','Después del enlace 4 (llega al destino)'];
+  let n0=1;
+  for(let i=0;i<4&&!descartado;i++){
+    const needs=its.some(f=>f.n+20>M[i]);
+    if(needs&&df){descartado=true;icmp=M[i];idx=i+1;titulo(i===0?'El enlace 1 (MTU '+nf(M[i])+' B) no deja salir el datagrama del portátil: DF está encendido':'El router antes del enlace '+(i+1)+' (MTU '+nf(M[i])+' B) descarta el datagrama: DF está encendido');const e=fila(its,largo,'dfx');et.appendChild(e);break;}
+    its=frag(its,M[i]);
+    titulo(etiqueta[i]+': '+its.length+' fragmento'+(its.length===1?'':'s'));
+    et.appendChild(fila(its,largo,i===3?'fin':''));
+  }
+  const datos=largo-20;
+  if(descartado){
+    if(idx===1)msg='Con DF encendido, el propio portátil no puede enviar el datagrama de '+nf(largo)+' B por el enlace 1 (MTU '+nf(icmp)+' B): el sistema operativo da un error local («Message too long», o «Es necesario fragmentar…» en Windows) y no sale ningún paquete, así que no hay ICMP. Baja el tamaño por debajo de '+nf(icmp)+' B, o sube la MTU del enlace 1, para que el paquete salga.';
+    else msg='Con DF encendido, el primer enlace con MTU menor que el datagrama es el '+idx+' (MTU '+nf(icmp)+' B): el router que debe reenviarlo por ahí no puede partirlo, lo descarta y manda ICMP «fragmentación necesaria, MTU '+nf(icmp)+'». '+'El origen debe achicar el paquete a '+nf(icmp)+' B (o menos, si hay otro enlace más chico después). Pulsa «Descubrir la MTU del camino» y mira cómo se resuelve sin fragmentar. Si el ICMP no llega (un cortafuegos lo bloquea), la conexión se queda colgada: es el <i>agujero negro de la MTU</i>.';
+  }else{
+    const n=its.length,tot=its.reduce((a,f)=>a+f.n+20,0),sobra=tot-largo;
+    const pper=1-Math.pow(1-p,n);
+    msg='Llegan <b>'+n+'</b> fragmento'+(n===1?'':'s')+' con '+nf(tot)+' B en el cable ('+nf(sobra)+' B más que el original, 20 B por cada cabecera adicional). ';
+    if(n>1)msg+='Solo el destino reensambla, y si se pierde uno cualquiera se pierde el datagrama entero: con '+nf(p*100,1).replace(',0','')+' % por fragmento, el datagrama se pierde con probabilidad <b>'+nf(pper*100,1)+' %</b> frente a '+nf(p*100,1).replace(',0','')+' % si cupiera en un solo paquete. ';
+    else msg+='No hizo falta fragmentar: cabe en todo el camino. ';
+    if(pm&&df)msg+='Con el descubrimiento de la MTU del camino el origen aprendió que el mínimo es '+nf(mtuCam)+' B y envía paquetes de ese tamaño: cero fragmentos y cero copias de cabecera de más.';
+    else if(!df&&n>1)msg+='Prueba encender DF: la fragmentación desaparece, y con ella el costo de reensamblar.';
+  }
+  $('#ip4b-out').innerHTML='<span>'+msg+'</span>';
+}
+['tam','m1','m2','m3','m4','p'].forEach(k=>$('#ip4b-'+k).addEventListener('input',calc));
+['#ip4b-df','#ip4b-pm'].forEach(id=>$(id).addEventListener('click',e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));calc();}));
+calc();
+})();
+</script>
+</body>
+</html>

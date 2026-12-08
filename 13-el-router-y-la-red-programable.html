@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>El router y la red programable · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="el-router-y-la-red-programable">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 13 DE 14</span><h1>El router por dentro y las redes definidas por software</h1><p class="lede">En capítulos anteriores el router era una caja que mira la dirección de destino y elige un puerto. Este capítulo la abre. Por dentro hay una matriz de conmutación, una memoria especial que busca prefijos en un solo ciclo y un planificador que decide quién sale primero cuando hay cola. Después se sube un piso: ¿y si el cerebro de todos los routers viviera en un solo programa? Eso es la red definida por software, y de ahí salen los centros de datos y las nubes de hoy.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>El router por dentro: puertos, matriz de conmutación, búsqueda en TCAM y bloqueo en la cabeza de la fila</h2><div class="prose"><p>En el capítulo 4 vimos qué hace un router con cada datagrama: buscar el prefijo más largo y reenviar. Aquí vemos <b>con qué</b> lo hace. Imagina un aeropuerto. Los pasajeros llegan por puertas de entrada, un sistema decide a qué puerta de embarque va cada uno, una red de pasillos los lleva y cada puerta de salida los forma en fila. Un router tiene las mismas cuatro piezas:</p><ol class="steps"><li><span><b>Puertos de entrada</b> (<i>input ports</i>): terminan el enlace (capa física y de enlace), leen la cabecera, y <b>buscan</b> el puerto de salida en la tabla de reenvío (<i>forwarding table</i>, FIB, <i>Forwarding Information Base</i>).</span></li><li><span><b>Matriz de conmutación</b> (<i>switching fabric</i>): lleva el paquete de un puerto de entrada a uno de salida. La más usada es el <b>crossbar</b> (conmutador de barras cruzadas): una rejilla de entradas por salidas donde cada cruce se abre o se cierra, de modo que varios pares entrada-salida distintos transfieren a la vez.</span></li><li><span><b>Puertos de salida</b> (<i>output ports</i>): guardan los paquetes en un búfer, los ordenan según una política (el apartado 3) y los transmiten.</span></li><li><span><b>Procesador de enrutamiento</b> (<i>routing processor</i>): corre OSPF (<i>Open Shortest Path First</i>) y BGP (<i>Border Gateway Protocol</i>) y llena la tabla. No toca los paquetes de datos (el apartado 2).</span></li></ol><p>El presupuesto de tiempo explica el diseño. Un paquete mínimo de 64 B ocupa en el cable 84 B (con 8 B de preámbulo y 12 B de hueco entre tramas): 672 bits. A 10 Gbps llega uno cada 67,2 ns (14,88 millones por segundo); a 100 Gbps, uno cada <b>6,7 ns</b> (148,8 millones por segundo). En 6,7 ns un procesador general ejecuta unas pocas decenas de instrucciones, y el acceso a la memoria principal tarda ya 60 ns, según los números de <a href="https://aaramirez.github.io/arquitectura-del-computador/11-jerarquia-de-memoria.html" target="_blank" rel="noopener">Arquitectura del computador</a>. Por eso la búsqueda no se hace con el trie binario del capítulo 4, sino con hardware.</p><p>La pieza clave es la <b>TCAM</b> (<i>Ternary Content-Addressable Memory</i>, memoria direccionable por contenido ternaria). Una memoria normal te da el contenido de una dirección; una CAM te da la dirección de un contenido, comparando la clave con <b>todas</b> las filas a la vez. La versión <b>ternaria</b> permite que cada bit valga 0, 1 o «no importa» (X), y eso es justo un prefijo: <code>203.0.113.0/24</code> es una fila con los 24 primeros bits fijos y los 8 últimos en X. Si varias filas coinciden, un circuito elige la de <b>prefijo más largo</b> (las filas se guardan ordenadas por longitud). Resultado: una búsqueda por ciclo, sin importar cuántos prefijos haya. El precio es que cada celda es más grande que la de una SRAM (<i>Static Random-Access Memory</i>) normal y consume bastante más energía, porque compara todas las filas a la vez: por eso las TCAM son pequeñas y caras, y la tabla de Internet tiene que caber en ellas.</p></div><figure class="fig fig-esquema" id="13-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="Esquema de un router por dentro. A la izquierda, tres puertos de entrada con su cola, cada paquete marcado con el puerto de salida al que va. En el centro, la matriz de conmutación, que conecta cada entrada con una salida a la vez. A la derecha, tres puertos de salida. El paquete de la entrada 2 que va a la salida 3 espera detrás de un paquete que va a la salida 1, ocupada por la entrada 1, aunque la salida 3 está libre: bloqueo en la cabeza de la fila. Abajo, la cuenta de tiempo: a 100 Gbps un paquete de 64 bytes llega cada 6,7 nanosegundos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r13a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r13a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r13a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r13a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r13a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r13a-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL CAMINO DE UN PAQUETE: ENTRADA, MATRIZ Y SALIDA</text>
+<rect x="20" y="50" width="120" height="56" rx="6" class="c-fis"/>
+<text x="80.0" y="75.0" class="t t-s t-b" text-anchor="middle">Entrada 1</text>
+<text x="80.0" y="90.0" class="t t-xs t-m" text-anchor="middle">enlace y búsqueda</text>
+<rect x="20" y="130" width="120" height="56" rx="6" class="c-fis"/>
+<text x="80.0" y="155.0" class="t t-s t-b" text-anchor="middle">Entrada 2</text>
+<text x="80.0" y="170.0" class="t t-xs t-m" text-anchor="middle">enlace y búsqueda</text>
+<rect x="20" y="210" width="120" height="56" rx="6" class="c-fis"/>
+<text x="80.0" y="235.0" class="t t-s t-b" text-anchor="middle">Entrada 3</text>
+<text x="80.0" y="250.0" class="t t-xs t-m" text-anchor="middle">enlace y búsqueda</text>
+<rect x="150" y="60" width="38" height="36" rx="6" class="caja"/>
+<text x="169.0" y="82.0" class="t t-s t-b" text-anchor="middle">→1</text>
+<rect x="192" y="60" width="38" height="36" rx="6" class="caja"/>
+<text x="211.0" y="82.0" class="t t-s t-b" text-anchor="middle">→2</text>
+<rect x="234" y="60" width="38" height="36" rx="6" class="caja"/>
+<text x="253.0" y="82.0" class="t t-s t-b" text-anchor="middle">→1</text>
+<rect x="150" y="140" width="38" height="36" rx="6" class="c-apl"/>
+<text x="169.0" y="162.0" class="t t-s t-b" text-anchor="middle">→1</text>
+<rect x="192" y="140" width="38" height="36" rx="6" class="caja"/>
+<text x="211.0" y="162.0" class="t t-s t-b" text-anchor="middle">→3</text>
+<rect x="234" y="140" width="38" height="36" rx="6" class="caja"/>
+<text x="253.0" y="162.0" class="t t-s t-b" text-anchor="middle">→2</text>
+<rect x="150" y="220" width="38" height="36" rx="6" class="caja"/>
+<text x="169.0" y="242.0" class="t t-s t-b" text-anchor="middle">→3</text>
+<rect x="192" y="220" width="38" height="36" rx="6" class="caja"/>
+<text x="211.0" y="242.0" class="t t-s t-b" text-anchor="middle">→2</text>
+<rect x="234" y="220" width="38" height="36" rx="6" class="caja"/>
+<text x="253.0" y="242.0" class="t t-s t-b" text-anchor="middle">→1</text>
+<rect x="380" y="40" width="150" height="240" rx="6" class="c-red"/>
+<text x="455.0" y="149.0" class="t t-s t-b" text-anchor="middle">Matriz de</text>
+<text x="455.0" y="163.0" class="t t-xs t-m" text-anchor="middle">conmutación</text>
+<text x="455.0" y="176.0" class="t t-xs t-m" text-anchor="middle">crossbar</text>
+<line x1="334" y1="78" x2="378" y2="78" class="ln s-red" marker-end="url(#r13a-red)" style="stroke-width:1.8"/>
+<line x1="334" y1="158" x2="378" y2="158" class="ln s-red" marker-end="url(#r13a-red)" style="stroke-width:1.8"/>
+<line x1="334" y1="238" x2="378" y2="238" class="ln s-red" marker-end="url(#r13a-red)" style="stroke-width:1.8"/>
+<rect x="570" y="50" width="120" height="56" rx="6" class="c-enl"/>
+<text x="630.0" y="75.0" class="t t-s t-b" text-anchor="middle">Salida 1</text>
+<text x="630.0" y="90.0" class="t t-xs t-m" text-anchor="middle">búfer y reloj</text>
+<line x1="532" y1="78" x2="568" y2="78" class="ln s-enl" marker-end="url(#r13a-enl)" style="stroke-width:1.8"/>
+<rect x="570" y="130" width="120" height="56" rx="6" class="c-enl"/>
+<text x="630.0" y="155.0" class="t t-s t-b" text-anchor="middle">Salida 2</text>
+<text x="630.0" y="170.0" class="t t-xs t-m" text-anchor="middle">búfer y reloj</text>
+<line x1="532" y1="158" x2="568" y2="158" class="ln s-enl" marker-end="url(#r13a-enl)" style="stroke-width:1.8"/>
+<rect x="570" y="210" width="120" height="56" rx="6" class="c-enl"/>
+<text x="630.0" y="235.0" class="t t-s t-b" text-anchor="middle">Salida 3</text>
+<text x="630.0" y="250.0" class="t t-xs t-m" text-anchor="middle">búfer y reloj</text>
+<line x1="532" y1="238" x2="568" y2="238" class="ln s-enl" marker-end="url(#r13a-enl)" style="stroke-width:1.8"/>
+<text x="150" y="300" class="t t-xs t-m" text-anchor="start">Cola de la entrada 2: el primer paquete (→1) espera porque la entrada 1 usa la salida 1,</text>
+<text x="150" y="314" class="t t-xs t-m" text-anchor="start">y el segundo (→3) no puede adelantarlo aunque la salida 3 esté libre.</text>
+<text x="720" y="70" class="t t-xs t-m" text-anchor="start">Cada ciclo la matriz</text>
+<text x="720" y="84" class="t t-xs t-m" text-anchor="start">une cada entrada con</text>
+<text x="720" y="98" class="t t-xs t-m" text-anchor="start">una salida distinta.</text>
+<rect x="20" y="340" width="420" height="100" rx="6" class="caja"/>
+<text x="230.0" y="379.0" class="t t-s t-b" text-anchor="middle">Presupuesto de tiempo por paquete</text>
+<text x="230.0" y="393.0" class="t t-xs t-m" text-anchor="middle">64 B + 20 B de preámbulo y hueco = 84 B = 672 bits</text>
+<text x="230.0" y="406.0" class="t t-xs t-m" text-anchor="middle">100 Gbps: 148,8 millones de paquetes/s, 6,7 ns cada uno</text>
+<rect x="470" y="340" width="410" height="100" rx="6" class="caja"/>
+<text x="675.0" y="379.0" class="t t-s t-b" text-anchor="middle">Con entradas en cola de entrada (FIFO)</text>
+<text x="675.0" y="393.0" class="t t-xs t-m" text-anchor="middle">el rendimiento máximo con tráfico uniforme y muchos puertos</text>
+<text x="675.0" y="406.0" class="t t-xs t-m" text-anchor="middle">tiende a 2 − √2 ≈ 58,6 % (Karol, Hluchyj y Morgan, 1987)</text>
+</svg></div><figcaption><b>Un router por dentro.</b> Tres entradas con su cola, cada paquete marcado con el puerto de salida al que va; la matriz crossbar; tres salidas. El primer paquete de la entrada 2 (en rojo) quiere la salida 1, que la entrada 1 ya ocupa; el segundo, que va a la salida 3, libre, no puede adelantarlo. Abajo, el presupuesto: 6,7 ns por paquete a 100 Gbps y el límite del 58,6 % con cola de entrada FIFO (<i>first in, first out</i>: sale primero lo que llegó primero).</figcaption></figure><div class="prose"><p>Aquí aparece el problema clásico, el <b>bloqueo en la cabeza de la fila</b> (<i>head-of-line blocking</i>, HOL). Si cada entrada tiene una sola cola FIFO y el primer paquete espera una salida ocupada, <b>todos los que están detrás esperan también</b>, aunque sus salidas estén libres. Karol, Hluchyj y Morgan demostraron en 1987 que, con tráfico uniforme y muchos puertos, un conmutador así no pasa del <b>2 − √2 ≈ 58,6 %</b> de su capacidad. Hay dos remedios: poner el búfer <b>a la salida</b> (pero entonces la matriz debe ir N veces más rápido, porque N entradas pueden mandar a la misma salida) o usar <b>colas virtuales por salida</b> (<i>virtual output queues</i>, VOQ) en cada entrada, con un algoritmo de asignación como iSLIP (de Nick McKeown) que empareja entradas con salidas libres en cada ciclo. Los routers actuales usan las VOQ.</p></div></section>
+<section><h2>Plano de control y plano de datos: calcular rutas despacio, reenviar a la velocidad del hardware</h2><div class="prose"><p>Un router hace dos trabajos con ritmos totalmente distintos.</p><ul><li>El <b>plano de control</b> (<i>control plane</i>) decide <b>qué</b> rutas existen: intercambia mensajes con los vecinos, corre Dijkstra (OSPF, capítulo 5) o elige caminos con BGP (capítulo 6), y llena la <b>tabla de rutas</b> (RIB, <i>Routing Information Base</i>). Trabaja en segundos y en un procesador de propósito general.</li><li>El <b>plano de datos</b> (<i>data plane</i>) <b>aplica</b> esas decisiones a cada paquete, en nanosegundos y en hardware. Consulta la FIB, que es la versión compacta de la RIB: para cada prefijo, solo el mejor puerto de salida.</li></ul></div><div class="analogia"><b>Imagínalo así</b><p>Una empresa de reparto. En la oficina, un equipo estudia mapas y tráfico y escribe cada mañana la hoja de rutas («lo que va a Mirador sale por la puerta 3»). En el muelle, los operarios no estudian nada: miran la etiqueta de cada caja y la mandan por la puerta que dice la hoja. La oficina es lenta e inteligente; el muelle es rapidísimo y no piensa. Si la oficina cambia la hoja, los operarios la reciben cuando está lista, y mientras tanto siguen con la vieja.</p></div><div class="prose"><p>El router <code>R-B</code> de la red troncal de Fibra Ejemplo en el barrio Bellavista lo muestra. Su plano de control aprendió la topología de la ciudad y corrió Dijkstra desde sí mismo. Si miras las distancias en kilómetros (el costo OSPF es el largo de la avenida), el resultado es R 2, E 6, P 6, V 6, D 8, C 9 y M 9. Lo que baja al plano de datos no son las distancias, solo el <b>siguiente salto</b> de cada destino: C por P, D por R, E por E, M por R, P por P, R por R y V por R.</p></div><figure class="fig fig-esquema" id="13-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 520" style="min-width:760px" role="img" aria-label="Esquema de los planos de control y de datos de R-B, el router del barrio Bellavista. Arriba, el plano de control, lento y en software: OSPF aprende la topología, corre Dijkstra y llena la tabla de rutas; de ella se deriva la tabla de reenvío (FIB). Abajo, el plano de datos, rápido y en hardware: un paquete entra, se busca su destino en la FIB y sale por el puerto indicado. La FIB de R-B: C por P, D por R, E por E, M por R, P por P, R por R, V por R. Un enlace que se cae obliga al plano de control a recalcular, mientras el plano de datos sigue reenviando con la tabla vieja hasta que la nueva se instala." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r13b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r13b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r13b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r13b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r13b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r13b-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DOS PLANOS: CALCULAR RUTAS DESPACIO, REENVIAR RÁPIDO</text>
+<rect x="20" y="34" width="860" height="220" rx="10" class="d-oper"/>
+<text x="36" y="56" class="t t-xs t-b k-oper" text-anchor="start">PLANO DE CONTROL · segundos · procesador general</text>
+<rect x="40" y="70" width="170" height="60" rx="6" class="c-red"/>
+<text x="125.0" y="97.0" class="t t-s t-b" text-anchor="middle">OSPF y BGP</text>
+<text x="125.0" y="112.0" class="t t-xs t-m" text-anchor="middle">anuncios de vecinos</text>
+<rect x="260" y="70" width="170" height="60" rx="6" class="c-red"/>
+<text x="345.0" y="97.0" class="t t-s t-b" text-anchor="middle">Dijkstra</text>
+<text x="345.0" y="112.0" class="t t-xs t-m" text-anchor="middle">en R-B: P 6, R 2, V 6, C 9…</text>
+<rect x="480" y="70" width="170" height="60" rx="6" class="c-red"/>
+<text x="565.0" y="97.0" class="t t-s t-b" text-anchor="middle">Tabla de rutas</text>
+<text x="565.0" y="112.0" class="t t-xs t-m" text-anchor="middle">(RIB) todas las rutas</text>
+<rect x="700" y="70" width="160" height="60" rx="6" class="c-red"/>
+<text x="780.0" y="97.0" class="t t-s t-b" text-anchor="middle">FIB</text>
+<text x="780.0" y="112.0" class="t t-xs t-m" text-anchor="middle">la mejor por prefijo</text>
+<line x1="212" y1="100" x2="258" y2="100" class="ln s-red" marker-end="url(#r13b-red)" style="stroke-width:1.8"/>
+<line x1="432" y1="100" x2="478" y2="100" class="ln s-red" marker-end="url(#r13b-red)" style="stroke-width:1.8"/>
+<line x1="652" y1="100" x2="698" y2="100" class="ln s-red" marker-end="url(#r13b-red)" style="stroke-width:1.8"/>
+<rect x="520" y="150" width="340" height="86" rx="6" class="caja"/>
+<text x="690.0" y="182.0" class="t t-s t-b" text-anchor="middle">FIB de R-B (siguiente salto)</text>
+<text x="690.0" y="196.0" class="t t-xs t-m" text-anchor="middle">C→P  D→R  E→E  M→R</text>
+<text x="690.0" y="209.0" class="t t-xs t-m" text-anchor="middle">P→P  R→R  V→R   (costo OSPF = km)</text>
+<line x1="780" y1="132" x2="780" y2="148" class="ln"/>
+<text x="40" y="160" class="t t-xs t-m" text-anchor="start">Si el enlace P–B cae, el control recalcula:</text>
+<text x="40" y="174" class="t t-xs t-m" text-anchor="start">de B a C el camino pasa a B-R-V-C, costo 10.</text>
+<text x="40" y="188" class="t t-xs t-m" text-anchor="start">Mientras tanto, el plano de datos sigue con</text>
+<text x="40" y="202" class="t t-xs t-m" text-anchor="start">la FIB vieja y pierde paquetes hacia P.</text>
+<rect x="20" y="274" width="860" height="200" rx="10" class="d-casa"/>
+<text x="36" y="296" class="t t-xs t-b k-casa" text-anchor="start">PLANO DE DATOS · nanosegundos · hardware (ASIC: chip a medida; TCAM)</text>
+<rect x="40" y="316" width="150" height="60" rx="6" class="c-fis"/>
+<text x="115.0" y="343.0" class="t t-s t-b" text-anchor="middle">Entrada</text>
+<text x="115.0" y="358.0" class="t t-xs t-m" text-anchor="middle">puerto del enlace</text>
+<rect x="250" y="316" width="190" height="60" rx="6" class="c-red"/>
+<text x="345.0" y="343.0" class="t t-s t-b" text-anchor="middle">Búsqueda en la FIB</text>
+<text x="345.0" y="358.0" class="t t-xs t-m" text-anchor="middle">TCAM: un ciclo</text>
+<rect x="500" y="316" width="170" height="60" rx="6" class="c-red"/>
+<text x="585.0" y="343.0" class="t t-s t-b" text-anchor="middle">Matriz</text>
+<text x="585.0" y="358.0" class="t t-xs t-m" text-anchor="middle">hacia la salida</text>
+<rect x="730" y="316" width="130" height="60" rx="6" class="c-fis"/>
+<text x="795.0" y="343.0" class="t t-s t-b" text-anchor="middle">Salida</text>
+<text x="795.0" y="358.0" class="t t-xs t-m" text-anchor="middle">enlace</text>
+<line x1="192" y1="346" x2="248" y2="346" class="ln s-red" marker-end="url(#r13b-red)" style="stroke-width:1.8"/>
+<line x1="442" y1="346" x2="498" y2="346" class="ln s-red" marker-end="url(#r13b-red)" style="stroke-width:1.8"/>
+<line x1="672" y1="346" x2="728" y2="346" class="ln s-red" marker-end="url(#r13b-red)" style="stroke-width:1.8"/>
+<text x="40" y="408" class="t t-s" text-anchor="start">Un paquete para 10.255.0.1 (R-C) entra por Bellavista, la FIB dice «C → P»</text>
+<text x="40" y="426" class="t t-s" text-anchor="start">y sale por el puerto hacia R-P. Solo se mira la cabecera; nada se calcula.</text>
+<text x="40" y="450" class="t t-xs t-m" text-anchor="start">El plano de datos nunca llama al de control: consulta una tabla ya hecha.</text>
+</svg></div><figcaption><b>Los dos planos de R-B.</b> Arriba, el plano de control: los anuncios de OSPF y BGP, Dijkstra, la tabla de rutas y la FIB derivada, con la FIB de R-B. Abajo, el plano de datos: entrada, búsqueda en la FIB, matriz y salida. Cuando el enlace P–B cae, el control recalcula (de B a C el camino pasa a ser B-R-V-C, costo 10); mientras la FIB nueva no esté instalada, el plano de datos sigue con la vieja y descarta lo que iba por P.</figcaption></figure><div class="prose"><p>La separación tiene una consecuencia práctica: <b>los paquetes que necesitan al procesador de control</b> (los que llevan opciones raras, los que agotan su TTL (el contador de saltos) y piden un ICMP (<i>Internet Control Message Protocol</i>) de «tiempo excedido», los que van al propio router) pasan por una vía lenta, la <i>slow path</i>. Es la razón por la que <code>traceroute</code> mide mal: el router responde con el procesador, no con el hardware (capítulo 14). También por eso un router saturado de tráfico de control (por ejemplo, un ataque de ICMP) puede dejar de actualizar sus rutas aunque siga reenviando datos.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Lee la tabla de rutas de tu propio computador</h3></div><p>Vas a ver la tabla de reenvío de tu equipo, que es una versión mínima de la de un router: unos pocos prefijos y un siguiente salto. Los comandos solo leen.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Get-NetRoute -AddressFamily IPv4 | Sort-Object RouteMetric | Select-Object DestinationPrefix, NextHop, RouteMetric, InterfaceAlias</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>netstat -rn -f inet</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ip route</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Busca la <b>ruta por defecto</b> (<code>0.0.0.0/0</code> o <code>default</code>): su siguiente salto es el router de tu casa.</span></li><li><span>Busca la ruta de tu red local (por ejemplo, <code>192.168.1.0/24</code>): no tiene siguiente salto, la red está conectada directamente.</span></li><li><span>Si puedes, pregúntale al sistema qué ruta usaría hacia una dirección, con estos comandos (solo leen):</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Find-NetRoute -RemoteIPAddress 203.0.113.10</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>route -n get 203.0.113.10</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>ip route get 203.0.113.10</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> el prefijo más largo gana: una dirección de tu red local sale por la ruta de <code>/24</code>, y todas las demás por <code>/0</code>. Es la misma regla que aplica una TCAM, con 3 filas en lugar de un millón.</p></div></section>
+<section><h2>Planificación de colas: FIFO, prioridad, <i>round robin</i> ponderado y <i>fair queuing</i></h2><div class="prose"><p>El puerto de salida tiene un problema: pueden llegar paquetes de varios flujos a la vez y solo uno sale por vez. El <b>planificador</b> (<i>scheduler</i>) decide el orden. Esa decisión es lo que se llama calidad de servicio vista desde dentro del router (la del operador, con sus clases y sus contratos, está en <a href="https://aaramirez.github.io/telco/26-calidad-de-servicio.html" target="_blank" rel="noopener">Cómo funciona un telco</a>).</p><ul><li><b>FIFO</b>: sale lo primero que llegó. Es lo más simple y lo que usan los enlaces sin política. Un flujo que manda mucho llena la cola y todos esperan lo mismo.</li><li><b>Prioridad estricta</b> (<i>strict priority</i>): se atiende siempre la cola de mayor prioridad que tenga algo. La voz sale casi sin esperar, pero si el flujo prioritario ocupa todo el enlace, los demás <b>mueren de hambre</b> (<i>starvation</i>).</li><li><b><i>Round robin</i> ponderado</b> (<i>Weighted Round Robin</i>, WRR): se recorren las colas por turnos y se atiende en cada una un número de paquetes proporcional a su peso. Con paquetes de tamaños distintos reparte paquetes, no bytes; <b>DRR</b> (<i>Deficit Round Robin</i>, Shreedhar y Varghese, 1995) lo arregla con un crédito de bytes por cola.</li><li><b><i>Fair queuing</b></i> y su versión ponderada <b>WFQ</b> (<i>Weighted Fair Queuing</i>; Demers, Keshav y Shenker, 1989): el ideal es servir bit a bit un poco de cada flujo (un reparto «fluido»); como los paquetes son indivisibles, se calcula para cada uno una <b>marca de fin virtual</b> (<i>virtual finish time</i>), la hora a la que terminaría en el modelo fluido, y sale el de marca menor. Con pesos, cada flujo recibe una fracción garantizada del enlace; y un flujo que pide menos de su parte deja el resto a los demás.</li></ul><p>La figura usa la misma cola de ocho paquetes con tres políticas. El enlace es de 10 Mbps; el flujo A tiene tres paquetes de 1.500 B (1,2 ms cada uno), el B tres de 1.000 B (0,8 ms) y el C dos de 200 B (0,16 ms), llegados en el orden A1 B1 C1 A2 B2 C2 A3 B3.</p></div><figure class="fig fig-comparacion" id="13-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 430" style="min-width:760px" role="img" aria-label="Tres líneas de tiempo de la salida de un enlace de 10 Mbps para la misma cola de ocho paquetes: tres de 1.500 bytes del flujo A (1,2 ms cada uno), tres de 1.000 del B (0,8 ms) y dos de 200 del C (0,16 ms), llegados en el orden A1 B1 C1 A2 B2 C2 A3 B3. FIFO los saca en ese orden y el último de C sale a 4,32 ms. Prioridad estricta C, B, A saca C1 C2 B1 B2 B3 A1 A2 A3: C termina a 0,32 ms, B a 2,72 y A a 6,32. Fair queuing saca C1 C2 B1 A1 B2 A2 B3 A3: C termina a 0,32 ms, B a 5,12 y A a 6,32. Los tres terminan todo a 6,32 ms: el planificador reparte el retardo, no lo elimina." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r13c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r13c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r13c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r13c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r13c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r13c-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL MISMO TRABAJO, TRES ÓRDENES DE SALIDA (LONGITUD DE CADA BARRA = TIEMPO DE TRANSMISIÓN)</text>
+<text x="20" y="64" class="t t-s t-b" text-anchor="start">FIFO</text>
+<rect x="20" y="74" width="142.5" height="34" rx="3" class="c-enl"/>
+<text x="91.3" y="96" class="t t-xs t-b" text-anchor="middle">A1</text>
+<rect x="164.0" y="74" width="94.5" height="34" rx="3" class="c-apl"/>
+<text x="211.3" y="96" class="t t-xs t-b" text-anchor="middle">B1</text>
+<rect x="260.0" y="74" width="17.7" height="34" rx="3" class="c-tra"/>
+<rect x="279.20000000000005" y="74" width="142.5" height="34" rx="3" class="c-enl"/>
+<text x="350.50000000000006" y="96" class="t t-xs t-b" text-anchor="middle">A2</text>
+<rect x="423.20000000000005" y="74" width="94.5" height="34" rx="3" class="c-apl"/>
+<text x="470.50000000000006" y="96" class="t t-xs t-b" text-anchor="middle">B2</text>
+<rect x="519.2" y="74" width="17.7" height="34" rx="3" class="c-tra"/>
+<rect x="538.4000000000001" y="74" width="142.5" height="34" rx="3" class="c-enl"/>
+<text x="609.7" y="96" class="t t-xs t-b" text-anchor="middle">A3</text>
+<rect x="682.4000000000001" y="74" width="94.5" height="34" rx="3" class="c-apl"/>
+<text x="729.7" y="96" class="t t-xs t-b" text-anchor="middle">B3</text>
+<line x1="20" y1="116" x2="778.4000000000001" y2="116" class="ln"/>
+<text x="20" y="132" class="t t-xs t-m" text-anchor="start">0 ms</text>
+<text x="778.4000000000001" y="132" class="t t-xs t-m" text-anchor="end">6,32 ms</text>
+<text x="20" y="148" class="t t-xs t-m" text-anchor="start">C termina a 4,32 ms · el de voz espera detrás de la descarga</text>
+<text x="20" y="184" class="t t-s t-b" text-anchor="start">Prioridad C &gt; B &gt; A</text>
+<rect x="20" y="194" width="17.7" height="34" rx="3" class="c-tra"/>
+<rect x="39.2" y="194" width="17.7" height="34" rx="3" class="c-tra"/>
+<rect x="58.4" y="194" width="94.5" height="34" rx="3" class="c-apl"/>
+<text x="105.7" y="216" class="t t-xs t-b" text-anchor="middle">B1</text>
+<rect x="154.4" y="194" width="94.5" height="34" rx="3" class="c-apl"/>
+<text x="201.70000000000002" y="216" class="t t-xs t-b" text-anchor="middle">B2</text>
+<rect x="250.4" y="194" width="94.5" height="34" rx="3" class="c-apl"/>
+<text x="297.7" y="216" class="t t-xs t-b" text-anchor="middle">B3</text>
+<rect x="346.40000000000003" y="194" width="142.5" height="34" rx="3" class="c-enl"/>
+<text x="417.70000000000005" y="216" class="t t-xs t-b" text-anchor="middle">A1</text>
+<rect x="490.4" y="194" width="142.5" height="34" rx="3" class="c-enl"/>
+<text x="561.6999999999999" y="216" class="t t-xs t-b" text-anchor="middle">A2</text>
+<rect x="634.4" y="194" width="142.5" height="34" rx="3" class="c-enl"/>
+<text x="705.6999999999999" y="216" class="t t-xs t-b" text-anchor="middle">A3</text>
+<line x1="20" y1="236" x2="778.4000000000001" y2="236" class="ln"/>
+<text x="20" y="252" class="t t-xs t-m" text-anchor="start">0 ms</text>
+<text x="778.4000000000001" y="252" class="t t-xs t-m" text-anchor="end">6,32 ms</text>
+<text x="20" y="268" class="t t-xs t-m" text-anchor="start">C a 0,32 ms, B a 2,72 ms · A espera hasta 6,32 ms y puede morir de hambre</text>
+<text x="20" y="304" class="t t-s t-b" text-anchor="start">Fair queuing</text>
+<rect x="20" y="314" width="17.7" height="34" rx="3" class="c-tra"/>
+<rect x="39.2" y="314" width="17.7" height="34" rx="3" class="c-tra"/>
+<rect x="58.4" y="314" width="94.5" height="34" rx="3" class="c-apl"/>
+<text x="105.7" y="336" class="t t-xs t-b" text-anchor="middle">B1</text>
+<rect x="154.4" y="314" width="142.5" height="34" rx="3" class="c-enl"/>
+<text x="225.70000000000002" y="336" class="t t-xs t-b" text-anchor="middle">A1</text>
+<rect x="298.40000000000003" y="314" width="94.5" height="34" rx="3" class="c-apl"/>
+<text x="345.70000000000005" y="336" class="t t-xs t-b" text-anchor="middle">B2</text>
+<rect x="394.40000000000003" y="314" width="142.5" height="34" rx="3" class="c-enl"/>
+<text x="465.70000000000005" y="336" class="t t-xs t-b" text-anchor="middle">A2</text>
+<rect x="538.4000000000001" y="314" width="94.5" height="34" rx="3" class="c-apl"/>
+<text x="585.7" y="336" class="t t-xs t-b" text-anchor="middle">B3</text>
+<rect x="634.4" y="314" width="142.5" height="34" rx="3" class="c-enl"/>
+<text x="705.6999999999999" y="336" class="t t-xs t-b" text-anchor="middle">A3</text>
+<line x1="20" y1="356" x2="778.4000000000001" y2="356" class="ln"/>
+<text x="20" y="372" class="t t-xs t-m" text-anchor="start">0 ms</text>
+<text x="778.4000000000001" y="372" class="t t-xs t-m" text-anchor="end">6,32 ms</text>
+<text x="20" y="388" class="t t-xs t-m" text-anchor="start">C a 0,32 ms, B a 5,12 ms, A a 6,32 ms · nadie se queda sin turno</text>
+<rect x="790" y="70" width="90" height="36" rx="6" class="c-enl"/>
+<text x="835.0" y="92.0" class="t t-s t-b" text-anchor="middle">A: 1.500 B</text>
+<rect x="790" y="114" width="90" height="36" rx="6" class="c-apl"/>
+<text x="835.0" y="136.0" class="t t-s t-b" text-anchor="middle">B: 1.000 B</text>
+<rect x="790" y="158" width="90" height="36" rx="6" class="c-tra"/>
+<text x="835.0" y="180.0" class="t t-s t-b" text-anchor="middle">C: 200 B</text>
+</svg></div><figcaption><b>El mismo trabajo en tres órdenes.</b> FIFO los saca tal como llegaron: C2 sale a 4,32 ms. Con prioridad C &gt; B &gt; A, C termina a 0,32 ms y B a 2,72 ms, pero A espera hasta 6,32 ms. Con fair queuing, C termina a 0,32 ms, B a 5,12 ms y A a 6,32 ms: cada flujo recibe turno sin que ninguno quede relegado. Los tres terminan todo a los 6,32 ms: el planificador reparte la espera, no la elimina.</figcaption></figure><div class="prose"><p>Esa última frase es la lección: un planificador <b>no crea capacidad</b>. Mientras haya trabajo pendiente el enlace no queda ocioso, así que el instante en que se vacía todo el trabajo (6,32 ms aquí) es el mismo con cualquier orden. De ahí sale la ley de conservación de Kleinrock: lo que se conserva es el trabajo pendiente y, con él, la suma de las esperas de cada paquete ponderada por su tiempo de transmisión (16,83 ms² en el ejemplo, con los tres órdenes). El retardo medio por paquete no se conserva: la suma de los instantes de salida de los ocho paquetes es 29,04 ms con FIFO y 21,6 ms con prioridad. Lo que cambia es <b>quién</b> espera. Con prioridad, la voz casi no espera y la descarga paga la cola de todos.</p></div><div class="lab" id="13-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un router con tres entradas y una salida: cambia la planificación y mira el retardo de cada flujo</h3></div><p class="hint">Elige FIFO, prioridad, fair queuing o WFQ con pesos 1:4:2, y mueve las tasas del vídeo y de la descarga. Con los valores del capítulo (vídeo 6 Mbps, descarga 8 Mbps) la oferta es 14,08 Mbps sobre un enlace de 10: la voz espera unos 200 ms con FIFO y menos de 1 ms con los otros tres. Baja las tasas hasta que la suma quede por debajo de 10 Mbps y mira cómo el planificador deja de importar.</p><style>
+[id="13-lab-1"] .rd13a-fila{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+[id="13-lab-1"] .rd13a-barras{display:grid;gap:10px;margin-top:10px}
+[id="13-lab-1"] .rd13a-f{display:grid;grid-template-columns:minmax(80px,110px) 1fr minmax(120px,auto);gap:10px;align-items:center;font:500 .86rem var(--f-display)}
+[id="13-lab-1"] .rd13a-p{height:24px;border-radius:6px;background:var(--paper);border:1px solid var(--line);position:relative;overflow:hidden}
+[id="13-lab-1"] .rd13a-p i{position:absolute;left:0;top:0;bottom:0;transition:width .25s}
+[id="13-lab-1"] .rd13a-v{font:600 .82rem var(--f-mono);text-align:right;white-space:nowrap}
+@media (prefers-reduced-motion: reduce){[id="13-lab-1"] .rd13a-p i{transition:none}}
+</style>
+<div class="btns" role="group" aria-label="Planificador de la salida">
+  <button type="button" data-alg="fifo">FIFO</button>
+  <button type="button" data-alg="prio">Prioridad estricta</button>
+  <button type="button" data-alg="fq">Fair queuing</button>
+  <button type="button" data-alg="wfq">WFQ con pesos 1:4:2</button>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="rd13a-v">Vídeo (paquetes de 1.000 B)</label><output id="rd13a-vo"></output><input type="range" id="rd13a-v" min="1" max="10" step="0.5" value="6"></div>
+  <div class="ctl"><label for="rd13a-d">Descarga (paquetes de 1.500 B)</label><output id="rd13a-do"></output><input type="range" id="rd13a-d" min="1" max="14" step="0.5" value="8"></div>
+</div>
+<div class="rd13a-barras" aria-hidden="true">
+  <div class="rd13a-f"><span>Voz (80 kbps)</span><div class="rd13a-p"><i id="rd13a-b0" style="background:var(--c-fis)"></i></div><span class="rd13a-v" id="rd13a-t0"></span></div>
+  <div class="rd13a-f"><span>Vídeo</span><div class="rd13a-p"><i id="rd13a-b1" style="background:var(--c-apl)"></i></div><span class="rd13a-v" id="rd13a-t1"></span></div>
+  <div class="rd13a-f"><span>Descarga</span><div class="rd13a-p"><i id="rd13a-b2" style="background:var(--c-enl)"></i></div><span class="rd13a-v" id="rd13a-t2"></span></div>
+</div>
+<div class="readout" id="rd13a-out" aria-live="polite"></div>
+<p class="hint">Un enlace de salida de 10 Mbps (1.250 B por ms) y tres flujos de entrada durante 1 s: voz (200 B cada 20 ms, 80 kbps), vídeo y descarga. Barras: retardo medio en escala logarítmica, hasta 1 s. Prioridad: voz, vídeo y descarga, de mayor a menor. Fair queuing es la aproximación SCFQ con paquetes: cada paquete recibe una marca de fin virtual y sale el de marca menor. Con los valores del capítulo (vídeo 6 Mbps, descarga 8 Mbps) la oferta es 14,08 Mbps y la cola crece.</p></div><div class="prose"><p>Un detalle de diseño: las colas <b>no</b> se resuelven solo con planificación. Cuando el búfer se llena hay que <b>descartar</b>, y la política de descarte es la del capítulo 9: <i>tail drop</i> (tirar lo que llega a una cola llena), RED (<i>Random Early Detection</i>, descarte aleatorio anticipado) y CoDel (<i>Controlled Delay</i>, descarte según cuánto tiempo lleva esperando un paquete). Planificador y política de descarte van juntos.</p></div></section>
+<section><h2>SDN: un controlador lógicamente centralizado y la abstracción coincidencia-acción de OpenFlow</h2><div class="prose"><p>Los routers tradicionales son cajas cerradas: cada una trae su plano de datos y su plano de control, y se configuran una por una por línea de comandos. Si quieres que todos reenvíen según una política nueva, esperas a que el fabricante la implemente y la repites en cientos de cajas. La <b>red definida por software</b> (<i>Software-Defined Networking</i>, SDN) propone:</p><ol class="steps"><li><span><b>Separar</b> el plano de control del de datos y ponerlos en cajas distintas.</span></li><li><span>Que el control viva en un <b>controlador</b> (<i>controller</i>) con la vista completa de la red, <b>lógicamente centralizado</b> (en la práctica, un grupo de réplicas, para que no sea un punto único de falla).</span></li><li><span>Que los switches sean simples: <b>tablas de coincidencia y acción</b> que el controlador llena.</span></li></ol><p>La abstracción de <b>OpenFlow</b> (McKeown y colegas, 2008) lo resume. Cada fila de una <b>tabla de flujos</b> (<i>flow table</i>) tiene tres partes: los <b>campos a coincidir</b> (<i>match</i>: puerto de entrada, direcciones MAC, direcciones IP, protocolo, puertos; con prefijos y comodines), una <b>acción</b> (reenviar por un puerto, descartar, reescribir un campo, enviar al controlador) y <b>contadores</b>. Con ese modelo, un solo tipo de dispositivo hace de varias cosas, según las filas que se le pongan:</p><div class="tbl"><table><thead><tr><th>Función</th><th>Coincidencia</th><th>Acción</th></tr></thead><tbody><tr><td><b>Enrutador</b></td><td>prefijo de destino</td><td>reescribir MAC y salir por un puerto</td></tr><tr><td><b>Switch</b></td><td>MAC de destino</td><td>salir por un puerto</td></tr><tr><td><b>Cortafuegos</b></td><td>puerto, protocolo, prefijo</td><td>descartar o permitir</td></tr><tr><td><b>Balanceador</b></td><td>dirección de origen</td><td>reescribir el destino a un servidor y salir</td></tr><tr><td><b>NAT</b></td><td>dirección y puerto</td><td>reescribir origen o destino y puerto</td></tr></tbody></table></div></div><figure class="fig fig-flujo" id="13-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 560" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de OpenFlow. Participantes: el extremo A, el switch, el controlador y el servidor. 1, llega el primer paquete de un flujo y no coincide con ninguna regla. 2, el switch lo envía al controlador en un mensaje Packet-In. 3, el controlador decide, usando su vista de toda la red. 4, instala una regla con Flow-Mod: coincidir con destino 203.0.113.10, protocolo UDP, puerto 4433; acción, salir por el puerto 2. 5, devuelve el primer paquete con Packet-Out. 6, los paquetes siguientes coinciden en la tabla del switch y salen sin molestar al controlador. A la derecha, la fila de la tabla de flujos con sus contadores." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r13d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r13d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r13d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r13d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r13d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r13d-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">OPENFLOW: EL PRIMER PAQUETE VA AL CONTROLADOR, LOS DEMÁS NO</text>
+<rect x="20" y="36" width="140" height="46" rx="6" class="c-apl"/>
+<text x="90.0" y="56.0" class="t t-s t-b" text-anchor="middle">Extremo A</text>
+<text x="90.0" y="71.0" class="t t-xs t-m" text-anchor="middle">192.168.1.23</text>
+<line x1="90" y1="82" x2="90" y2="540" class="vida"/>
+<rect x="230" y="36" width="140" height="46" rx="6" class="c-enl"/>
+<text x="300.0" y="56.0" class="t t-s t-b" text-anchor="middle">Switch</text>
+<text x="300.0" y="71.0" class="t t-xs t-m" text-anchor="middle">tabla de flujos</text>
+<line x1="300" y1="82" x2="300" y2="540" class="vida"/>
+<rect x="450" y="36" width="140" height="46" rx="6" class="c-red"/>
+<text x="520.0" y="56.0" class="t t-s t-b" text-anchor="middle">Controlador</text>
+<text x="520.0" y="71.0" class="t t-xs t-m" text-anchor="middle">vista de la red</text>
+<line x1="520" y1="82" x2="520" y2="540" class="vida"/>
+<rect x="660" y="36" width="140" height="46" rx="6" class="c-tra"/>
+<text x="730.0" y="56.0" class="t t-s t-b" text-anchor="middle">Servidor</text>
+<text x="730.0" y="71.0" class="t t-xs t-m" text-anchor="middle">203.0.113.10</text>
+<line x1="730" y1="82" x2="730" y2="540" class="vida"/>
+<line x1="94" y1="124" x2="296" y2="124" class="ln s-apl" marker-end="url(#r13d-apl)" style="stroke-width:1.8"/>
+<text x="195.0" y="116" class="t t-s t-b k-apl" text-anchor="middle">① primer paquete</text>
+<text x="195.0" y="140" class="t t-xs t-mono" text-anchor="middle">UDP → 203.0.113.10:4433</text>
+<line x1="304" y1="184" x2="516" y2="184" class="ln s-enl" marker-end="url(#r13d-enl)" style="stroke-width:1.8"/>
+<text x="410.0" y="176" class="t t-s t-b k-enl" text-anchor="middle">② Packet-In</text>
+<text x="410.0" y="200" class="t t-xs t-mono" text-anchor="middle">sin regla: se lo pasa</text>
+<rect x="460" y="214" width="120" height="34" rx="6" class="caja"/>
+<text x="520.0" y="235.0" class="t t-s t-b" text-anchor="middle">③ decide</text>
+<line x1="516" y1="288" x2="304" y2="288" class="ln s-enl" marker-end="url(#r13d-enl)" style="stroke-width:1.8"/>
+<text x="410.0" y="280" class="t t-s t-b k-enl" text-anchor="middle">④ Flow-Mod</text>
+<text x="410.0" y="304" class="t t-xs t-mono" text-anchor="middle">instala la regla</text>
+<line x1="516" y1="336" x2="304" y2="336" class="ln s-enl" marker-end="url(#r13d-enl)" style="stroke-width:1.8"/>
+<text x="410.0" y="328" class="t t-s t-b k-enl" text-anchor="middle">⑤ Packet-Out</text>
+<text x="410.0" y="352" class="t t-xs t-mono" text-anchor="middle">devuelve el primero</text>
+<line x1="304" y1="384" x2="726" y2="384" class="ln s-tra" marker-end="url(#r13d-tra)" style="stroke-width:1.8"/>
+<text x="515.0" y="376" class="t t-s t-b k-tra" text-anchor="middle">primer paquete</text>
+<text x="515.0" y="400" class="t t-xs t-mono" text-anchor="middle">sale por el puerto 2</text>
+<line x1="94" y1="440" x2="296" y2="440" class="ln s-apl" marker-end="url(#r13d-apl)" style="stroke-width:1.8"/>
+<text x="195.0" y="432" class="t t-s t-b k-apl" text-anchor="middle">⑥ siguientes</text>
+<text x="195.0" y="456" class="t t-xs t-mono" text-anchor="middle">coinciden con la regla</text>
+<line x1="304" y1="478" x2="726" y2="478" class="ln s-tra" marker-end="url(#r13d-tra)" style="stroke-width:1.8"/>
+<text x="515.0" y="470" class="t t-s t-b k-tra" text-anchor="middle">salen directo</text>
+<text x="515.0" y="494" class="t t-xs t-mono" text-anchor="middle">el controlador no participa</text>
+<rect x="40" y="500" width="820" height="50" rx="6" class="caja"/>
+<text x="450" y="520" class="t t-xs t-mono" text-anchor="middle">Fila instalada: prioridad 200 | dst=203.0.113.10 proto=udp dport=4433 → out:2 | contadores: paquetes, bytes | caduca a los 30 s sin uso</text>
+<text x="450" y="538" class="t t-xs t-m" text-anchor="middle">Coincidencia (match) y acción (action): ese es todo el modelo de OpenFlow</text>
+</svg></div><figcaption><b>OpenFlow, paso a paso.</b> El primer paquete de un flujo no coincide con ninguna fila (<i>table miss</i>): el switch se lo manda al controlador en un Packet-In (mensaje «paquete entrante»). El controlador decide con su vista de la red, instala una regla con Flow-Mod (modificación de la tabla de flujos) y devuelve el paquete con Packet-Out. Los siguientes paquetes coinciden con la fila y salen sin que el controlador intervenga. Abajo, la fila instalada y sus contadores.</figcaption></figure><div class="prose"><p>Esto se parece al caché: el primer paquete paga el viaje de ida y vuelta al controlador (milisegundos) y los demás van a velocidad de hardware. Los controladores reales eligen entre reglas <b>reactivas</b> (instaladas al ver el primer paquete) y <b>proactivas</b> (instaladas por adelantado, para que ninguna conexión espere). Google describió en 2013 (la red B4, entre sus centros de datos) un control centralizado de la ingeniería de tráfico con OpenFlow, y los grandes centros de datos usan variantes de SDN en sus redes superpuestas. Lo que en OpenFlow es un protocolo entre controlador y switch (<i>southbound</i>), en el otro lado (<i>northbound</i>) es una interfaz de programación para las aplicaciones de red; por ejemplo, ONOS y OpenDaylight son controladores de código abierto. La automatización de la red de un operador, con herramientas más sencillas que SDN completo, está en <a href="https://aaramirez.github.io/telco/30-automatizacion-de-red.html" target="_blank" rel="noopener">Cómo funciona un telco</a>.</p></div><div class="lab" id="13-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un controlador SDN en la página: escribe reglas coincidencia-acción y mira los paquetes que cumplen cada una</h3></div><p class="hint">Carga el cortafuegos, el balanceador o el enrutador y mira, para siete paquetes de muestra, qué regla gana y qué acción se aplica. Edita las reglas en el cuadro: cambia una prioridad, agrega una regla que descarte el DNS o saca una y mira el paquete que cae en el <i>table miss</i> y pasa al controlador.</p><style>
+[id="13-lab-2"] .rd13b-fila{display:flex;flex-wrap:wrap;gap:8px}
+[id="13-lab-2"] textarea{width:100%;min-height:130px;font:500 .84rem var(--f-mono);padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);box-sizing:border-box}
+[id="13-lab-2"] .rd13b-tab{width:100%;border-collapse:collapse;font:500 .8rem var(--f-mono);margin-top:8px}
+[id="13-lab-2"] .rd13b-tab th,[id="13-lab-2"] .rd13b-tab td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+[id="13-lab-2"] .rd13b-tab th{background:var(--paper)}
+[id="13-lab-2"] .rd13b-tab .a-drop{color:var(--warm);font-weight:700}
+[id="13-lab-2"] .rd13b-tab .a-out{color:var(--good);font-weight:700}
+[id="13-lab-2"] .rd13b-tab .a-ctl{color:var(--accent);font-weight:700}
+[id="13-lab-2"] .rd13b-sc{overflow-x:auto}
+</style>
+<div class="btns" role="group" aria-label="Reglas de ejemplo">
+  <button type="button" data-pre="fw">Cortafuegos</button>
+  <button type="button" data-pre="lb">Balanceador</button>
+  <button type="button" data-pre="rt">Enrutador</button>
+</div>
+<label for="rd13b-reglas" style="font:500 .86rem var(--f-display)">Reglas del controlador (una por línea: <code>prioridad: campo=valor … -&gt; acción</code>)</label>
+<textarea id="rd13b-reglas" spellcheck="false" aria-label="Reglas coincidencia-acción"></textarea>
+<div class="rd13b-sc"><table class="rd13b-tab" id="rd13b-tab" aria-hidden="true"></table></div>
+<div class="readout" id="rd13b-out" aria-live="polite"></div>
+<p class="hint">Campos: <code>src</code> y <code>dst</code> (una dirección o un prefijo /n), <code>proto</code> (tcp, udp), <code>dport</code>. Acciones: <code>drop</code>, <code>out:N</code> (sale por el puerto N), <code>set_dst=IP,out:N</code> (reescribe el destino y sale) y <code>controller</code>. Gana la regla de mayor prioridad que coincide; si ninguna coincide, el switch envía el paquete al controlador (<i>table miss</i>).</p></div><div class="prose"><p>El costo es la dependencia del controlador. Un controlador caído no tumba los flujos ya instalados, pero impide los nuevos y los cambios, y un controlador con un error puede apagar toda la red en un solo comando. Por eso la mayoría de los despliegues reales mezcla SDN para la política con protocolos de enrutamiento tradicionales para la supervivencia.</p></div></section>
+<section><h2>P4: programar el plano de datos y definir tus propias cabeceras</h2><div class="prose"><p>OpenFlow fijó los <b>campos</b> que un switch puede mirar (Ethernet, IP, TCP...). Si inventas un protocolo nuevo, hay que esperar a que el chip lo entienda. <b>P4</b> (<i>Programming Protocol-independent Packet Processors</i>; Bosshart y colegas, 2014) va un nivel más abajo: en lugar de elegir entre campos que el chip ya conoce, <b>tú defines las cabeceras</b> y cómo se procesan. Un programa P4 tiene:</p><ol class="steps"><li><span><b>Cabeceras</b> (<i>headers</i>): la forma de cada una, campo por campo y en bits.</span></li><li><span>Un <b>analizador</b> (<i>parser</i>): una máquina de estados que dice en qué orden se extraen las cabeceras («si el tipo de Ethernet es IPv4, extrae IPv4; si el protocolo es UDP, extrae UDP y luego mi cabecera»).</span></li><li><span><b>Tablas de coincidencia y acción</b> de entrada y de salida, con sus acciones.</span></li><li><span>Un <b>reensamblador</b> (<i>deparser</i>) que escribe las cabeceras de vuelta.</span></li></ol><p>El chip, mientras tanto, sigue siendo una tubería (<i>pipeline</i>) de etapas, como el pipeline del procesador de Arquitectura: el paquete avanza por el analizador, las tablas de entrada, la cola, las tablas de salida y el reensamblador, y en cada etapa se procesa un paquete distinto a la vez.</p></div><figure class="fig fig-esquema" id="13-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 430" style="min-width:760px" role="img" aria-label="Esquema de la tubería de un switch programable con P4. De izquierda a derecha: el analizador (parser) extrae las cabeceras en orden, Ethernet, IPv4, UDP y una cabecera hipotética del chat de 2 bytes con la sala (una variante sobre UDP sin cifrar, no el chat v4); las tablas de coincidencia y acción de entrada (ingress) deciden el puerto de salida y modifican campos; el gestor de tráfico pone en cola; la salida (egress) puede volver a modificar; y el reensamblador (deparser) vuelve a escribir las cabeceras. Arriba, el programa P4 define cabeceras, analizador y tablas; el plano de control rellena las tablas en ejecución." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r13e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r13e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r13e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r13e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r13e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r13e-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA TUBERÍA PROGRAMABLE DE P4: ANALIZADOR, TABLAS Y REENSAMBLADOR</text>
+<rect x="20" y="110" width="150" height="64" rx="6" class="c-fis"/>
+<text x="95.0" y="139.0" class="t t-s t-b" text-anchor="middle">Analizador</text>
+<text x="95.0" y="154.0" class="t t-xs t-m" text-anchor="middle">parser</text>
+<line x1="172" y1="142" x2="193" y2="142" class="ln s-red" marker-end="url(#r13e-red)" style="stroke-width:1.8"/>
+<rect x="195" y="110" width="150" height="64" rx="6" class="c-red"/>
+<text x="270.0" y="139.0" class="t t-s t-b" text-anchor="middle">Entrada</text>
+<text x="270.0" y="154.0" class="t t-xs t-m" text-anchor="middle">tablas coinc.-acción</text>
+<line x1="347" y1="142" x2="368" y2="142" class="ln s-red" marker-end="url(#r13e-red)" style="stroke-width:1.8"/>
+<rect x="370" y="110" width="150" height="64" rx="6" class="c-enl"/>
+<text x="445.0" y="139.0" class="t t-s t-b" text-anchor="middle">Cola</text>
+<text x="445.0" y="154.0" class="t t-xs t-m" text-anchor="middle">gestor de tráfico</text>
+<line x1="522" y1="142" x2="543" y2="142" class="ln s-red" marker-end="url(#r13e-red)" style="stroke-width:1.8"/>
+<rect x="545" y="110" width="150" height="64" rx="6" class="c-red"/>
+<text x="620.0" y="139.0" class="t t-s t-b" text-anchor="middle">Salida</text>
+<text x="620.0" y="154.0" class="t t-xs t-m" text-anchor="middle">tablas coinc.-acción</text>
+<line x1="697" y1="142" x2="718" y2="142" class="ln s-red" marker-end="url(#r13e-red)" style="stroke-width:1.8"/>
+<rect x="720" y="110" width="150" height="64" rx="6" class="c-fis"/>
+<text x="795.0" y="139.0" class="t t-s t-b" text-anchor="middle">Reensamblador</text>
+<text x="795.0" y="154.0" class="t t-xs t-m" text-anchor="middle">deparser</text>
+<rect x="20" y="44" width="520" height="44" rx="6" class="caja"/>
+<text x="280.0" y="63.0" class="t t-s t-b" text-anchor="middle">Programa P4 (lo escribe el operador)</text>
+<text x="280.0" y="78.0" class="t t-xs t-m" text-anchor="middle">cabeceras, analizador, tablas y su orden</text>
+<rect x="580" y="44" width="300" height="44" rx="6" class="caja"/>
+<text x="730.0" y="63.0" class="t t-s t-b" text-anchor="middle">Plano de control</text>
+<text x="730.0" y="78.0" class="t t-xs t-m" text-anchor="middle">inserta filas en las tablas en ejecución</text>
+<line x1="300" y1="88" x2="300" y2="108" class="ln ln-d"/>
+<line x1="730" y1="88" x2="730" y2="108" class="ln ln-d"/>
+<text x="20" y="210" class="t t-s t-b" text-anchor="start">Cabeceras que el analizador extrae, en orden:</text>
+<rect x="20" y="222" width="150" height="52" rx="6" class="c-enl"/>
+<text x="95.0" y="245.0" class="t t-s t-b" text-anchor="middle">Ethernet</text>
+<text x="95.0" y="260.0" class="t t-xs t-m" text-anchor="middle">14 B</text>
+<rect x="174" y="222" width="150" height="52" rx="6" class="c-red"/>
+<text x="249.0" y="245.0" class="t t-s t-b" text-anchor="middle">IPv4</text>
+<text x="249.0" y="260.0" class="t t-xs t-m" text-anchor="middle">20 B</text>
+<rect x="328" y="222" width="120" height="52" rx="6" class="c-tra"/>
+<text x="388.0" y="245.0" class="t t-s t-b" text-anchor="middle">UDP</text>
+<text x="388.0" y="260.0" class="t t-xs t-m" text-anchor="middle">8 B</text>
+<rect x="452" y="222" width="170" height="52" rx="6" class="c-apl"/>
+<text x="537.0" y="245.0" class="t t-s t-b" text-anchor="middle">Sala (hipotética)</text>
+<text x="537.0" y="260.0" class="t t-xs t-m" text-anchor="middle">sala: 16 bits</text>
+<rect x="626" y="222" width="150" height="52" rx="6" class="caja"/>
+<text x="701.0" y="245.0" class="t t-s t-b" text-anchor="middle">Datos</text>
+<text x="701.0" y="260.0" class="t t-xs t-m" text-anchor="middle">el resto</text>
+<text x="20" y="310" class="t t-s t-b" text-anchor="start">Ejemplo de tabla de entrada:</text>
+<rect x="20" y="322" width="420" height="84" rx="6" class="caja"/>
+<text x="230.0" y="353.0" class="t t-s t-b" text-anchor="middle">coincidir por: chat.sala (exacta)</text>
+<text x="230.0" y="367.0" class="t t-xs t-m" text-anchor="middle">sala 7 → puerto 2 · sala 9 → puerto 3</text>
+<text x="230.0" y="380.0" class="t t-xs t-m" text-anchor="middle">cualquier otra → descartar</text>
+<rect x="470" y="322" width="410" height="84" rx="6" class="caja"/>
+<text x="675.0" y="353.0" class="t t-s t-b" text-anchor="middle">Por qué importa</text>
+<text x="675.0" y="367.0" class="t t-xs t-m" text-anchor="middle">un switch fijo no entiende «sala»; uno programable sí,</text>
+<text x="675.0" y="380.0" class="t t-xs t-m" text-anchor="middle">y la reenvía a velocidad de línea sin pasar por un servidor</text>
+</svg></div><figcaption><b>La tubería de un switch P4.</b> El programa (arriba, a la izquierda) define cabeceras, analizador y tablas; el plano de control (a la derecha) las llena en ejecución. El analizador extrae Ethernet, IPv4, UDP y una cabecera hipotética de 2 bytes con la sala (una variante del chat sobre UDP sin cifrar, no el chat v4). Una tabla de entrada decide el puerto según la sala: algo que un switch con campos fijos no entiende.</figcaption></figure><div class="prose"><p>Un ejemplo sencillo, que <b>no</b> es el chat v4 (ese va cifrado dentro de QUIC y un switch no podría leer nada): imagina una variante hipotética del chat sobre UDP sin cifrar que llevara, delante de cada mensaje, 2 bytes con el número de la <b>sala</b>. Un switch P4 que entienda esa cabecera reenvía los mensajes de la sala 7 al puerto 2 sin que un servidor los lea. Con OpenFlow clásico habría que usar un campo que ya existe y reutilizarlo; con P4 la cabecera se declara. En la práctica, P4 se usa para medir (telemetría dentro de la red, que añade a cada paquete la hora y el tamaño de las colas por las que pasó), para balanceadores y cortafuegos de alta velocidad, y en la investigación de protocolos nuevos. Se compila hacia chips específicos (Intel Tofino fue el más conocido), hacia tarjetas de red programables y hacia un conmutador de software de referencia (BMv2, <i>Behavioral Model version 2</i>), y esa última opción es la que se usa para aprender.</p></div></section>
+<section><h2>Redes de centros de datos: topologías Clos, ECMP y balanceo de carga</h2><div class="prose"><p>Un centro de datos tiene decenas de miles de servidores que se hablan casi todo el tiempo entre sí (tráfico «este-oeste»: la búsqueda de una página consulta cientos de servidores). El árbol tradicional (hojas, agregación, núcleo) tiene un cuello de botella arriba: la raíz debe aguantar todo. La solución es una topología <b>Clos</b> (por Charles Clos, que la ideó en 1953 para centrales telefónicas), popularizada en los centros de datos como <b>fat-tree</b> por Al-Fares y colegas en 2008. En su versión de dos niveles (<i>leaf-spine</i>), cada switch de <b>hoja</b> (<i>leaf</i>), donde se conectan los servidores, se une a <b>todos</b> los switches <b>superiores</b> (<i>spine</i>). Con 4 hojas y 4 superiores hay 16 enlaces; entre dos hojas cualesquiera hay <b>4 rutas distintas de igual costo y de solo dos saltos</b>.</p></div><figure class="fig fig-arquitectura" id="13-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 520" style="min-width:760px" role="img" aria-label="Esquema de una red Clos de dos niveles: cuatro switches de hoja abajo y cuatro superiores arriba, con un enlace de cada hoja a cada superior, 16 enlaces. Un flujo de la hoja 1 a la hoja 4 puede tomar cualquiera de las 4 rutas iguales, todas de dos saltos. El hash de la quíntupla del flujo elige la ruta: el flujo marcado va por el superior 2. Si cae un superior, quedan 3 rutas. Abajo, los servidores de la hoja 1 y de la hoja 4 y la capacidad: 16 enlaces de 40 Gbps." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r13f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r13f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r13f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r13f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r13f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r13f-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">RED CLOS: CUALQUIER HOJA ALCANZA A CUALQUIERA POR CUALQUIER SUPERIOR</text>
+<rect x="90" y="50" width="120" height="44" rx="6" class="c-red"/>
+<text x="150.0" y="69.0" class="t t-s t-b" text-anchor="middle">Superior 1</text>
+<text x="150.0" y="84.0" class="t t-xs t-m" text-anchor="middle">switch</text>
+<rect x="310" y="50" width="120" height="44" rx="6" class="c-red"/>
+<text x="370.0" y="69.0" class="t t-s t-b" text-anchor="middle">Superior 2</text>
+<text x="370.0" y="84.0" class="t t-xs t-m" text-anchor="middle">switch</text>
+<rect x="530" y="50" width="120" height="44" rx="6" class="c-red"/>
+<text x="590.0" y="69.0" class="t t-s t-b" text-anchor="middle">Superior 3</text>
+<text x="590.0" y="84.0" class="t t-xs t-m" text-anchor="middle">switch</text>
+<rect x="750" y="50" width="120" height="44" rx="6" class="c-red"/>
+<text x="810.0" y="69.0" class="t t-s t-b" text-anchor="middle">Superior 4</text>
+<text x="810.0" y="84.0" class="t t-xs t-m" text-anchor="middle">switch</text>
+<rect x="90" y="310" width="120" height="44" rx="6" class="c-enl"/>
+<text x="150.0" y="329.0" class="t t-s t-b" text-anchor="middle">Hoja 1</text>
+<text x="150.0" y="344.0" class="t t-xs t-m" text-anchor="middle">switch</text>
+<rect x="310" y="310" width="120" height="44" rx="6" class="c-enl"/>
+<text x="370.0" y="329.0" class="t t-s t-b" text-anchor="middle">Hoja 2</text>
+<text x="370.0" y="344.0" class="t t-xs t-m" text-anchor="middle">switch</text>
+<rect x="530" y="310" width="120" height="44" rx="6" class="c-enl"/>
+<text x="590.0" y="329.0" class="t t-s t-b" text-anchor="middle">Hoja 3</text>
+<text x="590.0" y="344.0" class="t t-xs t-m" text-anchor="middle">switch</text>
+<rect x="750" y="310" width="120" height="44" rx="6" class="c-enl"/>
+<text x="810.0" y="329.0" class="t t-s t-b" text-anchor="middle">Hoja 4</text>
+<text x="810.0" y="344.0" class="t t-xs t-m" text-anchor="middle">switch</text>
+<line x1="150" y1="94" x2="150" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="150" y1="94" x2="370" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="150" y1="94" x2="590" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="150" y1="94" x2="810" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="370" y1="94" x2="150" y2="310" class="ln s-warm" style="stroke-width:3"/>
+<line x1="370" y1="94" x2="370" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="370" y1="94" x2="590" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="370" y1="94" x2="810" y2="310" class="ln s-warm" style="stroke-width:3"/>
+<line x1="590" y1="94" x2="150" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="94" x2="370" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="94" x2="590" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="590" y1="94" x2="810" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="810" y1="94" x2="150" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="810" y1="94" x2="370" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="810" y1="94" x2="590" y2="310" class="ln" style="stroke-width:1"/>
+<line x1="810" y1="94" x2="810" y2="310" class="ln" style="stroke-width:1"/>
+<rect x="70" y="400" width="160" height="46" rx="6" class="caja"/>
+<text x="150.0" y="420.0" class="t t-s t-b" text-anchor="middle">Servidores</text>
+<text x="150.0" y="435.0" class="t t-xs t-m" text-anchor="middle">hoja 1 (origen)</text>
+<rect x="730" y="400" width="160" height="46" rx="6" class="caja"/>
+<text x="810.0" y="420.0" class="t t-s t-b" text-anchor="middle">Servidores</text>
+<text x="810.0" y="435.0" class="t t-xs t-m" text-anchor="middle">hoja 4 (destino)</text>
+<line x1="150" y1="354" x2="150" y2="400" class="ln"/>
+<line x1="810" y1="354" x2="810" y2="400" class="ln"/>
+<text x="450" y="420" class="t t-s t-b k-warm" text-anchor="middle">flujo A→B: hash(quíntupla) mod 4 = superior 2</text>
+<text x="450" y="440" class="t t-xs t-m" text-anchor="middle">hoja → superior → hoja: 2 saltos, 4 rutas de igual costo</text>
+<text x="20" y="490" class="t t-xs t-m" text-anchor="start">Cada flujo se queda en una sola ruta (no se reordena); muchos flujos reparten la carga. 16 enlaces de 40 Gbps.</text>
+</svg></div><figcaption><b>Red Clos de dos niveles.</b> Cuatro hojas abajo, cuatro superiores arriba y un enlace de cada hoja a cada superior (16 enlaces). El flujo marcado va de la hoja 1 a la hoja 4 por el superior 2: el hash de su quíntupla lo eligió entre las 4 rutas. Si cae un superior, el flujo se mueve a otro y quedan 3 rutas. Para crecer se agregan superiores (más ancho de banda entre hojas) o hojas (más servidores), sin cambiar el diseño.</figcaption></figure><div class="prose"><p>Repartir el tráfico entre esas rutas es <b>ECMP</b> (<i>Equal-Cost Multi-Path</i>, <a href="https://www.rfc-editor.org/rfc/rfc2992" target="_blank" rel="noopener">RFC 2992</a>). El switch calcula un <b>hash de la quíntupla</b> del paquete (dirección y puerto de origen, dirección y puerto de destino, protocolo) y usa el resultado para elegir un siguiente salto entre las rutas de igual costo. Dos propiedades:</p><ul><li><b>Todos los paquetes de un flujo siguen el mismo camino</b>, así que no llegan desordenados. Por eso TCP no sufre.</li><li><b>El reparto es estadístico, no perfecto</b>: con pocos flujos, algunos enlaces reciben más que otros, y un <b>flujo elefante</b> (<i>elephant flow</i>: una copia de respaldo o un entrenamiento, uno solo que ocupa mucho ancho de banda) no se puede partir: va entero por una ruta y la satura aunque las otras estén vacías.</li></ul><p>Cuando se cae un switch superior, hay que redistribuir. Con el <b>módulo simple</b> (<code>hash mod número_de_rutas</code>), cambiar de 4 a 3 rutas reasigna la mayoría de los flujos, y los que se mueven pueden llegar desordenados o rotos. El <b>hash resiliente</b> (<i>resilient hashing</i>, o consistente) reasigna <b>solo</b> los flujos del switch caído y deja intactos los demás. El laboratorio lo mide.</p></div><div class="lab" id="13-lab-3"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Una red Clos de dos niveles: cambia el número de rutas iguales y mira cómo ECMP reparte los flujos y qué pasa al caer un switch</h3></div><p class="hint">Con 4 rutas y 24 flujos de 1 Gbps el reparto es 5, 7, 6 y 6 Gbps. Convierte uno de los flujos en un elefante de 20 Gbps (la carga total pasa a 43 Gbps) y mira un enlace al 65 %. Con una sola ruta, el flujo elefante deja el enlace sobre 40 Gbps. Haz caer un switch superior: compara cuántos flujos cambian de ruta con el módulo simple y con el hash resiliente.</p><style>
+[id="13-lab-3"] .rd13c-fila{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+[id="13-lab-3"] .rd13c-fila label{display:grid;gap:3px;font:500 .86rem var(--f-display)}
+[id="13-lab-3"] .rd13c-fila select{font:500 .86rem var(--f-display);padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+[id="13-lab-3"] .rd13c-barras{display:grid;gap:8px;margin-top:10px}
+[id="13-lab-3"] .rd13c-f{display:grid;grid-template-columns:minmax(80px,110px) 1fr minmax(110px,auto);gap:10px;align-items:center;font:500 .86rem var(--f-display)}
+[id="13-lab-3"] .rd13c-p{height:24px;border-radius:6px;background:var(--paper);border:1px solid var(--line);position:relative;overflow:hidden}
+[id="13-lab-3"] .rd13c-p i{position:absolute;left:0;top:0;bottom:0;transition:width .25s;background:var(--c-red)}
+[id="13-lab-3"] .rd13c-p i.sat{background:var(--warm)}
+[id="13-lab-3"] .rd13c-p i.caido{background:transparent}
+[id="13-lab-3"] .rd13c-v{font:600 .82rem var(--f-mono);text-align:right;white-space:nowrap}
+@media (prefers-reduced-motion: reduce){[id="13-lab-3"] .rd13c-p i{transition:none}}
+</style>
+<div class="ctls">
+  <div class="ctl"><label for="rd13c-s">Switches de la capa superior (rutas iguales)</label><output id="rd13c-so"></output><input type="range" id="rd13c-s" min="1" max="4" step="1" value="4"></div>
+  <div class="ctl"><label for="rd13c-n">Flujos de la hoja 1 a la hoja 4</label><output id="rd13c-no"></output><input type="range" id="rd13c-n" min="4" max="64" step="1" value="24"></div>
+</div>
+<div class="rd13c-fila">
+  <label>Switch caído<select id="rd13c-f"><option value="0">Ninguno</option><option value="1">Superior 1</option><option value="2">Superior 2</option><option value="3">Superior 3</option><option value="4">Superior 4</option></select></label>
+  <label>Reparto al caer<select id="rd13c-r"><option value="0">Módulo simple</option><option value="1">Hash resiliente</option></select></label>
+  <label>Semilla del hash<select id="rd13c-sem"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+  <label><span><input type="checkbox" id="rd13c-e"> Convertir un flujo en un elefante de 20 Gbps</span></label>
+</div>
+<div class="rd13c-barras" aria-hidden="true" id="rd13c-barras"></div>
+<div class="readout" id="rd13c-out" aria-live="polite"></div>
+<p class="hint">Cuatro switches de hoja y hasta cuatro superiores; cada enlace hoja-superior es de 40 Gbps. Los flujos (1 Gbps cada uno, salvo el elefante de 20) van de la hoja 1 a la hoja 4 y cada switch elige el superior con un hash del flujo. Módulo simple: al caer un superior se recalcula todo con las rutas que quedan. Hash resiliente: solo cambian los flujos del superior caído. Con los valores iniciales (4 rutas, 24 flujos, semilla 1) la carga es 5, 7, 6 y 6 Gbps.</p></div><div class="prose"><p>El mismo mecanismo reparte la carga hacia los <b>servidores</b>: un <b>balanceador de carga</b> (<i>load balancer</i>) de capa 4 reparte las conexiones nuevas entre varios servidores con un hash de la quíntupla (así todos los paquetes de una conexión van al mismo servidor) y los de capa 7 miran el contenido (HTTP) para decidir. La diferencia, y cómo se construyen en software con colas por núcleo, está en <a href="https://aaramirez.github.io/backend/temario.html" target="_blank" rel="noopener">Backend y APIs</a>.</p></div></section>
+<section><h2>Virtualización de redes: túneles VXLAN y redes superpuestas en la nube</h2><div class="prose"><p>En la nube, miles de clientes comparten la misma red física, y cada uno cree tener la suya, con sus propias direcciones (dos clientes pueden usar <code>10.0.0.0/24</code>) y sus propias reglas. El truco es la <b>red superpuesta</b> (<i>overlay</i>) con <b>túneles</b>: el paquete del cliente (el <b>interno</b>) se mete dentro de otro paquete (el <b>externo</b>) que se enruta por la red física (la <b>subyacente</b>, <i>underlay</i>).</p><p><b>VXLAN</b> (<i>Virtual eXtensible LAN</i>, <a href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348</a>) hace eso con la trama Ethernet completa del cliente. La encapsula así:</p><div class="tbl"><table><thead><tr><th>Capa</th><th>Bytes</th><th>Qué lleva</th></tr></thead><tbody><tr><td>Ethernet externa</td><td>14</td><td>MAC del VTEP de origen y del siguiente salto de la red subyacente (cambia en cada salto)</td></tr><tr><td>IP externa</td><td>20</td><td>Dirección del servidor de origen y del de destino</td></tr><tr><td>UDP</td><td>8</td><td>Puerto de destino 4789; el de origen sale de un hash de la trama interna</td></tr><tr><td>Cabecera VXLAN</td><td>8</td><td>El <b>VNI</b> de 24 bits (<i>VXLAN Network Identifier</i>) que identifica la red del cliente</td></tr><tr><td>Trama interna</td><td>1.514</td><td>La trama original del cliente, completa</td></tr></tbody></table></div></div><figure class="fig fig-flujo" id="13-diagrama-7"><div class="lienzo"><svg viewBox="0 0 900 560" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de VXLAN. Participantes: máquina virtual VM-1 (10.0.0.5), VTEP de origen en el servidor 1 (172.16.1.11), red subyacente, VTEP de destino en el servidor 2 (172.16.2.12) y VM-2 (10.0.0.9). 1, VM-1 envía su trama Ethernet interna de 1.514 bytes. 2, el VTEP de origen busca en su tabla qué servidor aloja a VM-2 y encapsula la trama con la red virtual VNI 5001: añade 50 bytes de Ethernet, IP, UDP puerto 4789 y cabecera VXLAN. 3, el paquete externo de 172.16.1.11 a 172.16.2.12 sale a la red subyacente. 4, la red subyacente lo enruta como cualquier paquete, y la MAC externa cambia en cada salto; el puerto de origen UDP permite que ECMP reparta los túneles. 5, el VTEP de destino quita las cabeceras externas y lee el VNI. 6, entrega la trama interna intacta a VM-2. Abajo, las cabeceras de la trama externa: Ethernet 14, IP 20, UDP 8, VXLAN 8 y la trama interna de 1.514 bytes." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="r13g-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="r13g-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="r13g-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="r13g-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="r13g-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="r13g-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">VXLAN: ENCAPSULAR, ENRUTAR EL PAQUETE EXTERNO Y DESENCAPSULAR</text>
+<rect x="10" y="36" width="130" height="46" rx="6" class="c-apl"/>
+<text x="75.0" y="56.0" class="t t-s t-b" text-anchor="middle">VM-1</text>
+<text x="75.0" y="70.0" class="t t-xs t-m" text-anchor="middle">10.0.0.5</text>
+<line x1="75" y1="82" x2="75" y2="440" class="vida"/>
+<rect x="190" y="36" width="130" height="46" rx="6" class="c-enl"/>
+<text x="255.0" y="56.0" class="t t-s t-b" text-anchor="middle">VTEP de origen</text>
+<text x="255.0" y="70.0" class="t t-xs t-m" text-anchor="middle">servidor 1 · 172.16.1.11</text>
+<line x1="255" y1="82" x2="255" y2="440" class="vida"/>
+<rect x="385" y="36" width="130" height="46" rx="6" class="c-red"/>
+<text x="450.0" y="56.0" class="t t-s t-b" text-anchor="middle">Red subyacente</text>
+<text x="450.0" y="70.0" class="t t-xs t-m" text-anchor="middle">switches y routers</text>
+<line x1="450" y1="82" x2="450" y2="440" class="vida"/>
+<rect x="580" y="36" width="130" height="46" rx="6" class="c-enl"/>
+<text x="645.0" y="56.0" class="t t-s t-b" text-anchor="middle">VTEP de destino</text>
+<text x="645.0" y="70.0" class="t t-xs t-m" text-anchor="middle">servidor 2 · 172.16.2.12</text>
+<line x1="645" y1="82" x2="645" y2="440" class="vida"/>
+<rect x="760" y="36" width="130" height="46" rx="6" class="c-apl"/>
+<text x="825.0" y="56.0" class="t t-s t-b" text-anchor="middle">VM-2</text>
+<text x="825.0" y="70.0" class="t t-xs t-m" text-anchor="middle">10.0.0.9</text>
+<line x1="825" y1="82" x2="825" y2="440" class="vida"/>
+<line x1="79" y1="120" x2="251" y2="120" class="ln s-apl" marker-end="url(#r13g-apl)" style="stroke-width:1.8"/>
+<text x="165.0" y="112" class="t t-s t-b k-apl" text-anchor="middle">① trama interna</text>
+<text x="165.0" y="134" class="t t-xs t-mono" text-anchor="middle">MAC de VM-2 · 1.514 B</text>
+<rect x="120" y="152" width="270" height="52" rx="6" class="caja"/>
+<text x="255.0" y="175.0" class="t t-s t-b" text-anchor="middle">② tabla: VM-2 está en 172.16.2.12</text>
+<text x="255.0" y="189.0" class="t t-xs t-m" text-anchor="middle">encapsula: VNI 5001, UDP 4789, +50 B</text>
+<line x1="259" y1="242" x2="446" y2="242" class="ln s-tra" marker-end="url(#r13g-tra)" style="stroke-width:1.8"/>
+<text x="352.5" y="234" class="t t-s t-b k-tra" text-anchor="middle">③ paquete externo</text>
+<text x="352.5" y="256" class="t t-xs t-mono" text-anchor="middle">172.16.1.11 → 172.16.2.12</text>
+<line x1="454" y1="290" x2="641" y2="290" class="ln s-red" marker-end="url(#r13g-red)" style="stroke-width:1.8"/>
+<text x="547.5" y="282" class="t t-s t-b k-red" text-anchor="middle">④ enruta como cualquier paquete</text>
+<text x="547.5" y="304" class="t t-xs t-mono" text-anchor="middle">la MAC externa cambia en cada salto</text>
+<rect x="520" y="318" width="250" height="52" rx="6" class="caja"/>
+<text x="645.0" y="341.0" class="t t-s t-b" text-anchor="middle">⑤ quita las cabeceras externas</text>
+<text x="645.0" y="355.0" class="t t-xs t-m" text-anchor="middle">lee el VNI 5001: red de este cliente</text>
+<line x1="649" y1="412" x2="821" y2="412" class="ln s-apl" marker-end="url(#r13g-apl)" style="stroke-width:1.8"/>
+<text x="735.0" y="404" class="t t-s t-b k-apl" text-anchor="middle">⑥ trama interna</text>
+<text x="735.0" y="426" class="t t-xs t-mono" text-anchor="middle">intacta, 1.514 B</text>
+<text x="20" y="462" class="t t-s t-b" text-anchor="start">La trama externa en la red subyacente (1.564 B):</text>
+<rect x="20" y="474" width="120" height="46" rx="6" class="c-enl"/>
+<text x="80.0" y="494.0" class="t t-s t-b" text-anchor="middle">Ethernet</text>
+<text x="80.0" y="508.0" class="t t-xs t-m" text-anchor="middle">14 B</text>
+<rect x="146" y="474" width="120" height="46" rx="6" class="c-red"/>
+<text x="206.0" y="494.0" class="t t-s t-b" text-anchor="middle">IP externa</text>
+<text x="206.0" y="508.0" class="t t-xs t-m" text-anchor="middle">20 B</text>
+<rect x="272" y="474" width="110" height="46" rx="6" class="c-tra"/>
+<text x="327.0" y="494.0" class="t t-s t-b" text-anchor="middle">UDP 4789</text>
+<text x="327.0" y="508.0" class="t t-xs t-m" text-anchor="middle">8 B</text>
+<rect x="388" y="474" width="110" height="46" rx="6" class="c-tra"/>
+<text x="443.0" y="494.0" class="t t-s t-b" text-anchor="middle">VXLAN</text>
+<text x="443.0" y="508.0" class="t t-xs t-m" text-anchor="middle">8 B · VNI</text>
+<rect x="504" y="474" width="380" height="46" rx="6" class="c-apl"/>
+<text x="694.0" y="494.0" class="t t-s t-b" text-anchor="middle">Trama interna del cliente</text>
+<text x="694.0" y="508.0" class="t t-xs t-m" text-anchor="middle">1.514 B</text>
+<text x="20" y="544" class="t t-xs t-m" text-anchor="start">Los primeros 50 B son el costo del túnel; el puerto UDP de origen sale de un hash de la trama interna para que ECMP reparta los túneles.</text>
+</svg></div><figcaption><b>VXLAN paso a paso.</b> VM-1 (<code>10.0.0.5</code>) envía una trama a VM-2 (<code>10.0.0.9</code>), que vive en otro servidor. ① La trama interna sale de VM-1; ② el VTEP (<i>VXLAN Tunnel Endpoint</i>, el extremo del túnel) de origen busca en su tabla dónde está VM-2 (el servidor <code>172.16.2.12</code>) y la encapsula con el VNI 5001; ③ el paquete externo sale a la red subyacente; ④ la red lo enruta como cualquier otro paquete, con la MAC externa distinta en cada salto; ⑤ el VTEP de destino quita las cabeceras externas y ⑥ entrega la trama interna intacta. Abajo, las cabeceras de la trama externa y sus 50 B de costo.</figcaption></figure><div class="prose"><p>El VNI de 24 bits permite 16.777.216 redes virtuales, frente a las 4.094 de una VLAN (<i>Virtual LAN</i>) de 12 bits (capítulo 3). La cabecera añadida suma <b>50 B</b>: una trama interna de 1.514 B (1.500 B de MTU, el tamaño máximo de paquete, más 14 de Ethernet) se convierte en un paquete IP de 1.550 B, así que la red subyacente necesita una MTU de al menos 1.550 B (en los centros de datos se usan tramas jumbo de 9.000 B) o el tráfico se fragmentaría. Fíjate en el puerto UDP de origen: sale de un hash de la trama interna para que <b>ECMP</b> del subyacente reparta los túneles entre las rutas. Es el caso de manual de cómo un diseño toma en cuenta al otro.</p><p>Los extremos del túnel (los VTEP) suelen vivir en el <b>conmutador virtual</b> del servidor, como Open vSwitch (un conmutador virtual de código abierto), que se programa con OpenFlow: la SDN y la virtualización se juntan. El controlador sabe en qué servidor vive cada máquina virtual y programa los túneles; cuando una máquina migra, solo cambia la fila de «a qué servidor enviar» y la máquina conserva su dirección. Las nubes públicas hacen lo mismo con otros nombres y otras cabeceras (Geneve es el sucesor genérico de VXLAN).</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH de la región montó la red de su centro de datos con dos niveles de switches (hojas y superiores) y balanceo ECMP. Al principio de cada mes, una tarea de respaldo copiaba varios terabytes entre dos servidores y el tráfico de otras aplicaciones se volvía lento justo en esa hora. Las gráficas mostraban un enlace superior al 100 % y los otros tres por debajo del 30 %: todo el respaldo era una sola conexión TCP, un flujo elefante que el hash asignaba entero a una ruta. La corrección fue abrir varias conexiones paralelas por la copia, con puertos de origen distintos, para que el hash las repartiera. Con ello el enlace saturado bajó a un nivel normal y las otras aplicaciones dejaron de sentir el respaldo.</p></div><div class="ml"><b>En la práctica</b><p><b>Mide por flujo, no por promedio.</b> Cuando una red Clos «tiene capacidad de sobra» pero un servicio se queja, mira la carga <b>por enlace</b> y no el promedio: un solo flujo grande puede saturar una ruta mientras las otras están libres. Dos remedios habituales: dividir el flujo en varios con puertos distintos y, si la plataforma lo permite, ECMP por paquete o por pequeñas ráfagas (<i>flowlets</i>), con cuidado con el desorden.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un router separa dos trabajos: el <b>plano de control</b> calcula rutas despacio (Dijkstra, BGP) y el <b>plano de datos</b> las aplica en nanosegundos con una tabla compilada en hardware (la TCAM, que busca el prefijo más largo en un ciclo). Dentro del puerto de salida, el <b>planificador</b> decide quién espera: FIFO, prioridad o <i>fair queuing</i> reparten el mismo retardo de maneras distintas, pero no lo eliminan. <b>SDN</b> lleva esa separación al extremo: un controlador central decide y los switches ejecutan tablas de <b>coincidencia y acción</b>; <b>P4</b> deja que tú definas las cabeceras. Y en el centro de datos, una red Clos con <b>ECMP</b> reparte los flujos entre rutas iguales, y <b>VXLAN</b> monta miles de redes virtuales encima de la misma física.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué la búsqueda de un router a 100 Gbps no puede hacerse con un procesador general y una tabla en memoria?</summary><p>Porque llega un paquete de 64 B cada 6,7 ns y un acceso a memoria principal tarda unos 60 ns. Se usa una TCAM, que compara la dirección con todos los prefijos a la vez y responde en un ciclo.</p></details><details><summary>¿Qué es el bloqueo en la cabeza de la fila y cómo se evita?</summary><p>Es que el primer paquete de una cola de entrada espera una salida ocupada y detiene a todos los de atrás, aunque sus salidas estén libres; limita el rendimiento a 58,6 % con tráfico uniforme. Se evita con colas virtuales por salida o con un búfer a la salida.</p></details><details><summary>Con la cola A1 B1 C1 A2 B2 C2 A3 B3, ¿cuándo sale el último paquete de C con FIFO y con prioridad C &gt; B &gt; A?</summary><p>Con FIFO a los 4,32 ms y con prioridad a los 0,32 ms. El último paquete de todos sale a los 6,32 ms en ambos casos.</p></details><details><summary>¿Qué diferencia hay entre el plano de control y el de datos de R-B?</summary><p>El de control corre OSPF y Dijkstra y construye la tabla de rutas; el de datos solo consulta la FIB (C por P, D por R, E por E, M por R, P por P, R por R, V por R) y reenvía cada paquete.</p></details><details><summary>¿Por qué un flujo elefante no se reparte con ECMP, y qué pasa si cae un switch superior con módulo simple?</summary><p>ECMP asigna cada flujo entero a una ruta para no desordenar los paquetes, así que uno solo grande satura una. Con módulo simple, cambiar el número de rutas reasigna casi todos los flujos; con hash resiliente solo cambian los del switch caído.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es un switch de «sin bloqueo» (<i>non-blocking</i>) y qué relación de sobresuscripción (<i>oversubscription</i>) usan los diseños de centros de datos?<small>Pista: busca «leaf spine oversubscription ratio».</small></li><li>¿Qué son los <i>flowlets</i> y cómo permiten balancear por ráfagas sin desordenar los paquetes de un flujo?<small>Pista: busca «flowlet switching CONGA load balancing».</small></li><li>¿Cómo se ponen de acuerdo las réplicas de un controlador sobre el estado de la red, y qué papel cumple el consenso con Raft en ONOS?<small>Pista: busca «ONOS distributed core Raft consensus».</small></li><li>¿Qué es P4Runtime y qué papel cumple entre el controlador y un switch P4?<small>Pista: busca «P4Runtime specification».</small></li><li>¿Qué diferencia hay entre VXLAN, Geneve y GRE para una red superpuesta?<small>Pista: busca «Geneve <a href="https://www.rfc-editor.org/rfc/rfc8926" target="_blank" rel="noopener">RFC 8926</a> VXLAN comparison».</small></li><li>¿Qué es la separación de planos en un router moderno con «arranque elegante» (<i>graceful restart</i>) y cuál es su riesgo?<small>Pista: busca «OSPF graceful restart <a href="https://www.rfc-editor.org/rfc/rfc3623" target="_blank" rel="noopener">RFC 3623</a>».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc7348" target="_blank" rel="noopener">RFC 7348: Virtual eXtensible Local Area Network (VXLAN) <small>el estándar de VXLAN, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc2992" target="_blank" rel="noopener">RFC 2992: Analysis of an Equal-Cost Multi-Path Algorithm <small>cómo se reparten los flujos entre rutas iguales, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/1312.1719" target="_blank" rel="noopener">P4: Programming Protocol-Independent Packet Processors <small>el artículo que presenta P4, en inglés</small></a><a class="vid" href="https://opennetworking.org/wp-content/uploads/2014/10/openflow-switch-v1.5.1.pdf" target="_blank" rel="noopener">OpenFlow Switch Specification 1.5.1 <small>tablas de flujos, coincidencias y acciones, en inglés</small></a><a class="vid" href="https://research.google/pubs/jupiter-rising-a-decade-of-clos-topologies-and-centralized-control-in-googles-datacenter-network/" target="_blank" rel="noopener">Jupiter Rising: A Decade of Clos Topologies and Centralized Control in Google's Datacenter Network <small>una década de redes Clos reales, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="13-lab-1"]');
+const $=s=>raiz.querySelector(s);
+function simula(alg,rv,rd){
+  const LINK=1250;
+  const W=alg==='wfq'?[1,4,2]:[1,1,1];
+  const F=[{n:'voz',sz:200,per:20,off:0},{n:'vídeo',sz:1000,per:1000*8/rv/1000,off:1},{n:'descarga',sz:1500,per:1500*8/rd/1000,off:0.5}];
+  const P=[];
+  F.forEach((f,i)=>{for(let t=f.off;t<1000;t+=f.per)P.push({f:i,t:Math.round(t*1e6)/1e6,sz:f.sz});});
+  P.sort((a,b)=>a.t-b.t||a.f-b.f);
+  P.forEach((p,i)=>p.id=i);
+  const q=[[],[],[]];let ai=0,now=0,done=0,v=0;const last=[0,0,0];
+  const res=F.map(()=>({n:0,s:0,m:0,b:0}));
+  while(done<P.length){
+    while(ai<P.length&&P[ai].t<=now){const p=P[ai++];p.fin=Math.max(v,last[p.f])+p.sz/W[p.f];last[p.f]=p.fin;q[p.f].push(p);}
+    let pick=null;
+    const nz=q.map((x,i)=>x.length?i:-1).filter(i=>i>=0);
+    if(nz.length){
+      if(alg==='fifo'){let b=-1;nz.forEach(i=>{if(b<0||q[i][0].id<q[b][0].id)b=i;});pick=b;}
+      else if(alg==='prio'){pick=nz[0];}
+      else{let b=-1;nz.forEach(i=>{if(b<0||q[i][0].fin<q[b][0].fin)b=i;});pick=b;}
+    }
+    if(pick===null){now=P[ai].t;continue;}
+    const p=q[pick].shift();v=p.fin;
+    now+=p.sz/LINK;done++;
+    const d=now-p.t;const r=res[p.f];r.n++;r.s+=d;r.m=Math.max(r.m,d);r.b+=p.sz;
+  }
+  return res.map((r,i)=>({n:F[i].n,pk:r.n,medio:r.s/r.n,max:r.m,mbps:r.b*8/1000/1000*1}));
+}
+
+let alg='fifo';
+function nf(x,d){return x.toFixed(d).replace('.',',');}
+function calc(){
+  const rv=+$('#rd13a-v').value,rd=+$('#rd13a-d').value;
+  $('#rd13a-vo').textContent=nf(rv,1)+' Mbps';$('#rd13a-do').textContent=nf(rd,1)+' Mbps';
+  raiz.querySelectorAll('[data-alg]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.alg===alg)));
+  const r=simula(alg,rv,rd);
+  r.forEach((x,i)=>{$('#rd13a-b'+i).style.width=(100*Math.log10(1+x.medio)/Math.log10(1001))+'%';$('#rd13a-t'+i).textContent=nf(x.medio,1)+' ms (máx. '+nf(x.max,1)+')';});
+  const oferta=0.08+rv+rd;
+  const nom={fifo:'FIFO',prio:'prioridad estricta',fq:'fair queuing',wfq:'WFQ 1:4:2'}[alg];
+  let m='Oferta total <b>'+nf(oferta,2)+' Mbps</b> sobre un enlace de 10. Con '+nom+': voz '+nf(r[0].medio,1)+' ms, vídeo '+nf(r[1].medio,1)+' ms y descarga '+nf(r[2].medio,1)+' ms de retardo medio. ';
+  if(oferta<=10)m+='No hay sobrecarga: las colas casi no se forman y el planificador importa poco.';
+  else if(alg==='fifo')m+='En FIFO todos esperan lo mismo, aunque una llamada tolera del orden de decenas de ms de jitter y unos 150 ms de retardo en un sentido (UIT-T G.114): la cola del que más envía la sufren todos.';
+  else if(alg==='prio')m+='La voz y el vídeo pasan casi sin esperar, pero la descarga se lleva toda la cola: si el vídeo pidiera 10 Mbps, la descarga no pasaría nunca (inanición).';
+  else if(alg==='fq')m+='Cada flujo recibe una parte igual de lo que no usa la voz; el vídeo, que pide más de su parte, también acumula cola. Nadie se queda sin servicio, pero nadie tiene prioridad por ser vídeo.';
+  else{const gv=Math.min(rv,(10-0.08)*4/6);m+='Con pesos 1:4:2 el vídeo tiene garantizado 4/7 del enlace (5,7 Mbps) y, mientras la voz usa poco, '+(rv<=gv?'recibe lo que pide ('+nf(rv,1)+' Mbps)':'recibe como máximo '+nf(gv,1)+' Mbps')+' y la descarga se queda con el resto ('+nf(10-0.08-gv,1)+' Mbps), pero con una parte garantizada: protege sin dejar sin servicio a nadie.';}
+  $('#rd13a-out').innerHTML='<span>'+m+'</span>';
+}
+raiz.querySelectorAll('[data-alg]').forEach(b=>b.addEventListener('click',()=>{alg=b.dataset.alg;calc();}));
+['#rd13a-v','#rd13a-d'].forEach(i=>$(i).addEventListener('input',calc));
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="13-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const PK=[
+ {src:'198.51.100.130',dst:'203.0.113.10',proto:'udp',dport:4433,n:'chat de A'},
+ {src:'198.51.100.50',dst:'203.0.113.10',proto:'tcp',dport:22,n:'intento de SSH'},
+ {src:'198.51.100.60',dst:'203.0.113.10',proto:'tcp',dport:443,n:'cliente web 1 (IP fija)'},
+ {src:'192.0.2.201',dst:'203.0.113.10',proto:'tcp',dport:443,n:'cliente web 2 (móvil)'},
+ {src:'198.51.100.131',dst:'203.0.113.10',proto:'tcp',dport:443,n:'cliente web 3 (tras el CGNAT)'},
+ {src:'198.51.100.53',dst:'203.0.113.53',proto:'udp',dport:53,n:'consulta DNS (resolvedor)'},
+ {src:'198.51.100.130',dst:'203.0.113.99',proto:'tcp',dport:80,n:'destino sin regla'}
+];
+const PRE={
+ fw:'300: dport=22 proto=tcp -> drop\n200: dst=203.0.113.10 proto=tcp dport=443 -> out:2\n200: dst=203.0.113.10 proto=udp dport=4433 -> out:2\n100: dst=203.0.113.53 proto=udp dport=53 -> out:3',
+ lb:'200: dst=203.0.113.10 proto=tcp dport=443 src=198.51.100.0/25 -> set_dst=10.1.0.11,out:2\n190: dst=203.0.113.10 proto=tcp dport=443 src=192.0.2.128/25 -> set_dst=10.1.0.12,out:3\n100: dst=203.0.113.10 proto=tcp dport=443 -> set_dst=10.1.0.13,out:4',
+ rt:'300: dst=203.0.113.0/25 -> out:2\n250: dst=203.0.113.53 -> out:3\n200: dst=203.0.113.0/24 -> out:4\n100: dst=0.0.0.0/0 -> out:1'
+};
+function ip(s){const p=s.split('.').map(Number);if(p.length!==4||p.some(x=>!(x>=0&&x<=255)))return null;return ((p[0]<<24)|(p[1]<<16)|(p[2]<<8)|p[3])>>>0;}
+function pref(v){const [a,l]=v.split('/');const x=ip(a);if(x===null)return null;const n=l===undefined?32:+l;if(!(n>=0&&n<=32))return null;const m=n===0?0:(0xFFFFFFFF<<(32-n))>>>0;return {x:(x&m)>>>0,m};}
+function parse(t){
+  const rs=[],er=[];
+  t.split('\n').forEach((ln,i)=>{
+    ln=ln.trim();if(!ln)return;
+    const m=ln.match(/^(\d+)\s*:\s*(.*?)\s*->\s*(.+)$/);
+    if(!m){er.push('línea '+(i+1)+': no entiendo «'+ln+'»');return;}
+    const r={pr:+m[1],txt:ln,c:{}};
+    let bad=false;
+    m[2].split(/\s+/).filter(Boolean).forEach(kv=>{
+      const [k,v]=kv.split('=');
+      if(k==='src'||k==='dst'){const p=pref(v||'');if(!p)bad=true;else r.c[k]=p;}
+      else if(k==='proto'&&(v==='tcp'||v==='udp'))r.c.proto=v;
+      else if(k==='dport'&&+v>0)r.c.dport=+v;
+      else bad=true;
+    });
+    const a=m[3].trim();
+    if(a==='drop'||a==='controller')r.a={t:a};
+    else{const o=a.match(/^(?:set_dst=([\d.]+),)?out:(\d+)$/);if(o&&(!o[1]||ip(o[1])!==null))r.a={t:'out',port:+o[2],dst:o[1]};else bad=true;}
+    if(bad)er.push('línea '+(i+1)+': campo o acción desconocida en «'+ln+'»');else{r.i=i;rs.push(r);}
+  });
+  rs.sort((a,b)=>b.pr-a.pr||a.i-b.i);
+  return {rs,er};
+}
+function casa(r,p){const c=r.c;
+  if(c.src){const x=ip(p.src);if(((x&c.src.m)>>>0)!==c.src.x)return false;}
+  if(c.dst){const x=ip(p.dst);if(((x&c.dst.m)>>>0)!==c.dst.x)return false;}
+  if(c.proto&&c.proto!==p.proto)return false;
+  if(c.dport&&c.dport!==p.dport)return false;return true;}
+function calc(){
+  const {rs,er}=parse($('#rd13b-reglas').value);
+  const cont={};rs.forEach(r=>cont[r.i]=0);
+  let h='<tr><th>Paquete</th><th>Origen</th><th>Destino:puerto</th><th>Regla que gana</th><th>Acción</th></tr>';
+  let drop=0,out=0,ctl=0;
+  PK.forEach(p=>{
+    const r=rs.find(x=>casa(x,p));
+    let a,cl,rt;
+    if(!r){a='controller (table miss)';cl='a-ctl';rt='ninguna';ctl++;}
+    else{cont[r.i]++;rt=r.pr+'';
+      if(r.a.t==='drop'){a='drop';cl='a-drop';drop++;}
+      else if(r.a.t==='controller'){a='controller';cl='a-ctl';ctl++;}
+      else{a=(r.a.dst?'destino → '+r.a.dst+', ':'')+'puerto '+r.a.port;cl='a-out';out++;}}
+    h+='<tr><td>'+p.n+'</td><td>'+p.src+'</td><td>'+p.dst+':'+p.dport+' '+p.proto+'</td><td>'+rt+'</td><td class="'+cl+'">'+a+'</td></tr>';
+  });
+  $('#rd13b-tab').innerHTML=h;
+  let m=er.length?'<b>'+er.join('; ')+'</b>. ':'';
+  m+=rs.length+' regla'+(rs.length===1?'':'s')+' instalada'+(rs.length===1?'':'s')+'. De 7 paquetes: '+out+' reenviado'+(out===1?'':'s')+', '+drop+' descartado'+(drop===1?'':'s')+' y '+ctl+' enviado'+(ctl===1?'':'s')+' al controlador. ';
+  const sin=rs.filter(r=>!cont[r.i]).length;
+  if(sin&&rs.length)m+=sin+' regla'+(sin===1?'':'s')+' no coincide'+(sin===1?'':'n')+' con ningún paquete de la muestra. ';
+  if(ctl)m+='Un paquete que va al controlador sube por el canal de control y espera a que el controlador instale una regla: esa es la razón de que el primer paquete de un flujo tarde más.';
+  $('#rd13b-out').innerHTML='<span>'+m+'</span>';
+}
+raiz.querySelectorAll('[data-pre]').forEach(b=>b.addEventListener('click',()=>{$('#rd13b-reglas').value=PRE[b.dataset.pre];calc();}));
+$('#rd13b-reglas').addEventListener('input',calc);
+$('#rd13b-reglas').value=PRE.fw;
+calc();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="13-lab-3"]');
+const $=s=>raiz.querySelector(s);
+function ecmp(S,N,eleph,fallo,resil,sem){
+  const flows=[];for(let i=1;i<=N;i++)flows.push({id:i,r:(eleph&&i===1)?20:1});
+  const h=id=>(Math.imul(id*977+sem*131+7,2654435761)>>>0)>>>8;
+  const h2=id=>(Math.imul(id*613+sem*71+3,2246822519)>>>0)>>>8;
+  const vivos=[];for(let s=1;s<=S;s++)if(s!==fallo)vivos.push(s);
+  const carga={};for(let s=1;s<=S;s++)carga[s]=0;let movidos=0;
+  flows.forEach(f=>{
+    const base=1+(h(f.id)%S);let s=base;
+    if(fallo>0){
+      if(resil)s=base!==fallo?base:vivos[h2(f.id)%vivos.length];
+      else s=vivos[h(f.id)%vivos.length];
+    }
+    if(s!==base)movidos++;
+    carga[s]+=f.r;
+  });
+  return {carga,movidos};
+}
+
+function nf(x,d){return x.toFixed(d).replace('.',',');}
+function calc(){
+  const S=+$('#rd13c-s').value,N=+$('#rd13c-n').value,e=$('#rd13c-e').checked,sem=+$('#rd13c-sem').value,resil=$('#rd13c-r').value==='1';
+  let fallo=+$('#rd13c-f').value;if(fallo>S)fallo=0;
+  const fs=$('#rd13c-f');[...fs.options].forEach((o,i)=>{o.disabled=i>S;});if(+fs.value>S)fs.value='0';
+  $('#rd13c-so').textContent=S;$('#rd13c-no').textContent=N;
+  if(fallo>0&&S===1){fallo=0;}
+  const r=ecmp(S,N,e,fallo,resil,sem);
+  const cont=$('#rd13c-barras');cont.innerHTML='';
+  let max=0,tot=0,vivos=0,sat=0;
+  for(let s=1;s<=S;s++){
+    const c=r.carga[s];const caido=s===fallo;
+    if(!caido){vivos++;tot+=c;max=Math.max(max,c);if(c>40)sat++;}
+    const f=document.createElement('div');f.className='rd13c-f';
+    f.innerHTML='<span>Superior '+s+'</span><div class="rd13c-p"><i class="'+(caido?'caido':c>40?'sat':'')+'" style="width:'+Math.min(100,c/40*100)+'%"></i></div><span class="rd13c-v">'+(caido?'caído':nf(c,0)+' de 40 Gbps')+'</span>';
+    cont.appendChild(f);
+  }
+  const media=tot/vivos;
+  let m='Carga total '+nf(tot,0)+' Gbps repartida en '+vivos+' ruta'+(vivos>1?'s':'')+'; media '+nf(media,1)+' Gbps, máxima '+nf(max,0)+' Gbps (<b>'+nf(max/media,2)+' veces la media</b>). ';
+  if(sat>0)m+='<b>'+sat+' enlace'+(sat>1?'s':'')+' sobre 40 Gbps</b>: pierde paquetes aunque otros estén libres. ';
+  if(e)m+='El flujo elefante no se puede partir: el hash lo manda entero a una ruta. ';
+  if(fallo>0)m+='Cayó el superior '+fallo+': '+r.movidos+' de '+N+' flujos cambiaron de ruta ('+(resil?'hash resiliente: solo los suyos':'módulo simple: casi todos')+'); los que cambian pueden llegar desordenados. ';
+  $('#rd13c-out').innerHTML='<span>'+m+'</span>';
+}
+['#rd13c-s','#rd13c-n','#rd13c-f','#rd13c-r','#rd13c-sem','#rd13c-e'].forEach(i=>$(i).addEventListener('input',calc));
+calc();
+})();
+</script>
+</body>
+</html>

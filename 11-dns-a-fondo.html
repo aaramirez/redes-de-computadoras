@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DNS a fondo · Redes de computadoras · Redes de computadoras</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="dns-a-fondo">
+<header class="topbar"><a class="brand" href="index.html">Redes de <b>computadoras</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 11 DE 14</span><h1>DNS a fondo: una base de datos distribuida y jerárquica</h1><p class="lede">Antes de enviar el primer byte del chat, el programa necesita una dirección IP, y lo único que tiene es el nombre `chat.redes.example`. Convertir el nombre en una dirección es el trabajo del DNS, una base de datos con miles de millones de consultas por segundo y ningún servidor central. Este capítulo sigue una consulta desde la raíz hasta el servidor autoritativo y mira lo que la hace rápida (las cachés), lo que la hace frágil (el ataque de Kaminsky) y lo que la protege (DNSSEC, las *Domain Name System Security Extensions* o extensiones de seguridad del DNS, y el cifrado).</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Por qué un archivo de nombres no escala: el diseño de Mockapetris (1983)</h2><div class="prose"><p>En los primeros años de ARPANET (<i>Advanced Research Projects Agency Network</i>) los nombres de las máquinas vivían en <b>un solo archivo</b>, <code>HOSTS.TXT</code>, que mantenía el centro de información de la red (el NIC, <i>Network Information Center</i>, en el SRI, <i>Stanford Research Institute</i>) y que cada administrador descargaba de vez en cuando. Con cientos de máquinas funcionaba. Con miles, no: el archivo cambiaba todos los días y cada copia local estaba ya desactualizada; el servidor que lo repartía recibía todo el tráfico; y dos máquinas podían querer el mismo nombre sin que nadie coordinara.</p><p>En 1983, Paul Mockapetris diseñó el reemplazo (<a href="https://www.rfc-editor.org/rfc/rfc882" target="_blank" rel="noopener">RFC 882</a> y <a href="https://www.rfc-editor.org/rfc/rfc883" target="_blank" rel="noopener">883</a>, reescritos en 1987 como los <a href="https://www.rfc-editor.org/rfc/rfc1034" target="_blank" rel="noopener">RFC 1034</a> y <a href="https://www.rfc-editor.org/rfc/rfc1035" target="_blank" rel="noopener">1035</a>, que siguen siendo la base). El DNS (<i>Domain Name System</i>, sistema de nombres de dominio) se apoya en tres ideas:</p><ol class="steps"><li><span><b>Un árbol de nombres.</b> <code>chat.redes.example.</code> se lee de derecha a izquierda: la raíz (el punto final), la zona <code>example.</code>, la zona <code>redes.example.</code> y el nombre <code>chat</code>. Cada nivel es un trozo que <b>administra quien lo posee</b>, sin pedir permiso al nivel de arriba para agregar nombres abajo.</span></li><li><span><b>Delegación.</b> Quien administra un nivel puede entregar un subárbol a otro equipo. Así nadie tiene que conocer todos los nombres: solo los suyos y a quién se delegó cada hijo.</span></li><li><span><b>Caché con vencimiento.</b> Cada respuesta dice cuánto tiempo se puede recordar (el TTL, <i>time to live</i>). Quien pregunta guarda la respuesta y no vuelve a molestar al dueño del nombre mientras no venza.</span></li></ol></div><div class="analogia"><b>Imagínalo así</b><p>Piensa en una guía telefónica de un país entero, sin un libro único. La oficina nacional solo sabe qué oficina atiende cada provincia; la de la provincia, qué oficina atiende cada ciudad; y la de la ciudad sabe, de verdad, el número de cada vecino. Tú no recorres las oficinas: se lo pides a una <b>operadora</b> que ya conoce a las de arriba y que anota en un cuaderno lo que le contestaron. La próxima vez que alguien pregunte lo mismo, la operadora lo lee de su cuaderno, sin llamar a nadie.</p></div><div class="prose"><p>Esa operadora es el <b>resolvedor</b> (<i>resolver</i>) y su cuaderno es la <b>caché</b>. Las ideas del árbol y la caché se parecen a una tabla de <i>hash</i> distribuida (DHT, <i>distributed hash table</i>), que se vio en <a href="https://aaramirez.github.io/algoritmos/05-tablas-hash.html" target="_blank" rel="noopener">Algoritmos</a>, pero en el DNS la jerarquía sigue al <b>nombre</b> y la administración de cada nodo es de una organización distinta. En el capítulo 12 aparece el caso opuesto, la DHT de Kademlia, donde la ubicación sale de un cálculo y no de una delegación.</p></div></section>
+<section><h2>Zonas, delegación y servidores autoritativos</h2><div class="prose"><p>Una <b>zona</b> (<i>zone</i>) es la parte del árbol que administra un mismo equipo, con su propio servidor o servidores <b>autoritativos</b> (<i>authoritative</i>): los que tienen la respuesta definitiva y no la copian de nadie. No es lo mismo que un dominio. <code>example.</code> es un dominio que contiene a <code>redes.example.</code>, pero si <code>example.</code> delega <code>redes.example.</code> a otro equipo, esa subárea es una zona aparte.</p><p>La delegación es un registro <b>NS</b> (<i>name server</i>) en la zona de arriba: «los nombres de <code>redes.example.</code> los atiende <code>ns1.redes.example.</code>». Hay una trampa circular: ¿cómo se averigua la dirección de <code>ns1.redes.example</code> si para ello hay que preguntarle a <code>ns1.redes.example</code>? La zona de arriba guarda, junto al NS, un registro <b>de pegamento</b> (<i>glue</i>) con su dirección: <code>ns1.redes.example. A 203.0.113.53</code>. Por eso la respuesta de un servidor que delega siempre trae dos cosas: a quién preguntar y dónde está.</p></div><figure class="fig fig-esquema" id="11-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:760px" role="img" aria-label="Árbol de nombres de DNS con la raíz arriba, luego la zona example., luego la zona redes.example. y sus nombres: ns1.redes.example con la dirección 203.0.113.53 y chat.redes.example con la dirección 203.0.113.10 y TTL 300. Cada zona tiene su servidor autoritativo y delega a la de abajo con registros NS." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="d11a-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="d11a-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="d11a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="d11a-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="d11a-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="d11a-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">LA JERARQUÍA: CADA ZONA DELEGA A LA SIGUIENTE</text>
+<rect x="330" y="44" width="240" height="56" rx="6" class="c-apl" />
+<text x="450.0" y="70.0" class="t t-s t-b" text-anchor="middle">«.» (la raíz)</text>
+<text x="450.0" y="84.0" class="t t-xs t-m" text-anchor="middle">13 nombres, más de mil instancias</text>
+<line x1="450" y1="100" x2="450" y2="140" class="ln s-apl" marker-end="url(#d11a-apl)" style="stroke-width:2"/>
+<text x="462" y="124" class="t t-xs t-mono" text-anchor="start">NS example.</text>
+<rect x="330" y="140" width="240" height="56" rx="6" class="c-tra" />
+<text x="450.0" y="166.0" class="t t-s t-b" text-anchor="middle">example.</text>
+<text x="450.0" y="180.0" class="t t-xs t-m" text-anchor="middle">zona de primer nivel (de juguete)</text>
+<line x1="450" y1="196" x2="450" y2="236" class="ln s-tra" marker-end="url(#d11a-tra)" style="stroke-width:2"/>
+<text x="462" y="220" class="t t-xs t-mono" text-anchor="start">NS redes.example.</text>
+<rect x="330" y="236" width="240" height="56" rx="6" class="c-red" />
+<text x="450.0" y="262.0" class="t t-s t-b" text-anchor="middle">redes.example.</text>
+<text x="450.0" y="276.0" class="t t-xs t-m" text-anchor="middle">autoritativo ns1.redes.example</text>
+<line x1="380" y1="292" x2="230" y2="340" class="ln s-red" marker-end="url(#d11a-red)" style="stroke-width:2"/>
+<line x1="520" y1="292" x2="670" y2="340" class="ln s-red" marker-end="url(#d11a-red)" style="stroke-width:2"/>
+<rect x="100" y="340" width="260" height="56" rx="6" class="caja" />
+<text x="230.0" y="366.0" class="t t-s t-b" text-anchor="middle">ns1.redes.example</text>
+<text x="230.0" y="380.0" class="t t-xs t-m" text-anchor="middle">A 203.0.113.53</text>
+<rect x="540" y="340" width="260" height="56" rx="6" class="caja" />
+<text x="670.0" y="366.0" class="t t-s t-b" text-anchor="middle">chat.redes.example</text>
+<text x="670.0" y="380.0" class="t t-xs t-m" text-anchor="middle">A 203.0.113.10, TTL 300 s</text>
+<rect x="630" y="60" width="240" height="70" rx="6" class="caja" />
+<text x="750" y="82" class="t t-s t-b" text-anchor="middle">Una zona = el pedazo del árbol</text>
+<text x="750" y="98" class="t t-s" text-anchor="middle">que administra un mismo equipo.</text>
+<text x="750" y="114" class="t t-s" text-anchor="middle">Una delegación = un registro NS.</text>
+</svg></div><figcaption><b>La jerarquía de zonas.</b> La raíz delega <code>example.</code>, y <code>example.</code> delega <code>redes.example.</code> con un registro NS. La zona <code>redes.example.</code> es la que tiene los nombres de verdad: <code>ns1.redes.example</code> con la dirección 203.0.113.53 y <code>chat.redes.example</code> con la 203.0.113.10 y TTL de 300 s. En el ejemplo del curso, <code>example.</code> se trata como si estuviera delegada por la raíz, para poder dibujar el recorrido completo; en el DNS real, <code>.example</code> es un nombre reservado (<a href="https://www.rfc-editor.org/rfc/rfc2606" target="_blank" rel="noopener">RFC 2606</a>) que no existe en la raíz.</figcaption></figure><div class="prose"><p>Una zona se escribe como un archivo de texto con una línea por registro. Los tipos se explican en la sección de registros; por ahora basta saber que <code>A</code> guarda una dirección IPv4, <code>AAAA</code> una IPv6 (cuatro veces los bits de una <code>A</code>), <code>CNAME</code> (<i>canonical name</i>, nombre canónico) un alias y <code>SRV</code> (<i>service</i>) el puerto de un servicio. <code>docs.redes.example</code> lleva su propio TTL, de 3.600 s, en lugar del TTL por omisión de 300 s.</p><p>La de <code>redes.example.</code> del curso:</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">$TTL 300</span>
+<span class="ln">redes.example.        IN SOA  ns1.redes.example. admin.redes.example. 2026120801 7200 900 1209600 60</span>
+<span class="ln">redes.example.        IN NS   ns1.redes.example.</span>
+<span class="ln">ns1.redes.example.    IN A    203.0.113.53</span>
+<span class="ln">chat.redes.example.   IN A    203.0.113.10</span>
+<span class="ln">docs.redes.example.   3600 IN A 203.0.113.12</span>
+<span class="ln">chat.redes.example.   IN AAAA  2001:db8:c0de::10</span>
+<span class="ln">www.redes.example.    IN CNAME chat.redes.example.</span>
+<span class="ln">stun.redes.example.   IN A    203.0.113.20</span>
+<span class="ln">_chat._udp.redes.example. IN SRV 10 5 4433 chat.redes.example.</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>El registro <b>SOA</b> (<i>start of authority</i>) abre toda zona: nombra al servidor primario, el correo del administrador, un número de serie que sube con cada cambio, los tiempos de actualización de las copias secundarias y, en el último campo, cuánto tiempo se recuerda que <b>un nombre no existe</b> (el TTL negativo, aquí 60 s). Los servidores secundarios copian la zona del primario con una transferencia de zona (AXFR, <i>full zone transfer</i>) y así la zona sobrevive si uno cae.</p></div></section>
+<section><h2>Resolución iterativa y recursiva, paso a paso desde la raíz</h2><div class="prose"><p>Hay tres actores. El <b>resolvedor de sistema</b> (<i>stub resolver</i>) vive en tu portátil: una biblioteca pequeña que no recorre el árbol: reenvía cada pregunta al resolvedor de verdad, cuya dirección recibió por DHCP (<i>Dynamic Host Configuration Protocol</i>, el capítulo 4). En la casa del curso es <code>198.51.100.53</code>, el del operador. El <b>resolvedor recursivo</b> (<i>recursive resolver</i>) hace el trabajo: recorre el árbol y guarda lo que aprende. Y los <b>servidores autoritativos</b> responden solo por lo suyo.</p><p>La conversación del portátil con el resolvedor es <b>recursiva</b>: «tráeme la respuesta, sin preguntas». Las del resolvedor con los autoritativos son <b>iterativas</b>: cada servidor responde con lo que sabe, y si no sabe, dice a quién preguntar, y el resolvedor va. Para <code>chat.redes.example</code> con la caché vacía:</p><ol class="steps"><li><span>El portátil pregunta al resolvedor: ¿<code>A</code> de <code>chat.redes.example</code>?</span></li><li><span>El resolvedor pregunta a un servidor de la <b>raíz</b>. La raíz no sabe, pero responde: «para <code>example.</code> pregunta a <code>a.nic.example</code>, que está en 192.0.2.70» (el NS y su pegamento).</span></li><li><span>Pregunta a <code>a.nic.example</code> (192.0.2.70), el servidor de <code>example.</code>. Este responde: «para <code>redes.example.</code> pregunta a <code>ns1.redes.example</code>, que está en 203.0.113.53».</span></li><li><span>Pregunta a <code>ns1.redes.example</code>, que es <b>autoritativo</b>: contesta <code>A 203.0.113.10</code>, TTL 300, con la bandera <code>aa</code> (<i>authoritative answer</i>) encendida.</span></li><li><span>El resolvedor guarda la respuesta y se la devuelve al portátil.</span></li></ol></div><figure class="fig fig-flujo" id="11-diagrama-2"><div class="lienzo"><svg viewBox="0 0 920 610" style="min-width:860px" role="img" aria-label="Resolución de chat.redes.example con la caché vacía. El portátil, extremo A, pregunta al resolvedor 198.51.100.53, que pregunta a la raíz y recibe la delegación a example. con el nombre y la dirección de su servidor, a.nic.example, 192.0.2.70; pregunta a a.nic.example y recibe la delegación a redes.example. con la dirección de ns1; pregunta a ns1.redes.example y recibe la respuesta A 203.0.113.10 con TTL 300. El resolvedor responde al portátil. Son 8 mensajes y unos 64 ms en el ejemplo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="d11b-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="d11b-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="d11b-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="d11b-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="d11b-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="d11b-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">RESOLUCIÓN ITERATIVA DESDE LA RAÍZ (CACHÉ VACÍA)</text>
+<rect x="10.0" y="40" width="120" height="42" rx="6" class="c-fis" />
+<text x="70.0" y="59.0" class="t t-s t-b" text-anchor="middle">Portátil</text>
+<text x="70.0" y="73.0" class="t t-xs t-m" text-anchor="middle">extremo A</text>
+<line x1="70" y1="82" x2="70" y2="580" class="vida"/>
+<rect x="190.0" y="40" width="120" height="42" rx="6" class="c-enl" />
+<text x="250.0" y="59.0" class="t t-s t-b" text-anchor="middle">Resolvedor</text>
+<text x="250.0" y="73.0" class="t t-xs t-m" text-anchor="middle">198.51.100.53</text>
+<line x1="250" y1="82" x2="250" y2="580" class="vida"/>
+<rect x="390.0" y="40" width="120" height="42" rx="6" class="c-apl" />
+<text x="450.0" y="59.0" class="t t-s t-b" text-anchor="middle">Raíz</text>
+<text x="450.0" y="73.0" class="t t-xs t-m" text-anchor="middle">«.»</text>
+<line x1="450" y1="82" x2="450" y2="580" class="vida"/>
+<rect x="590.0" y="40" width="120" height="42" rx="6" class="c-tra" />
+<text x="650.0" y="59.0" class="t t-s t-b" text-anchor="middle">example.</text>
+<text x="650.0" y="73.0" class="t t-xs t-m" text-anchor="middle">a.nic.example</text>
+<line x1="650" y1="82" x2="650" y2="580" class="vida"/>
+<rect x="770.0" y="40" width="120" height="42" rx="6" class="c-red" />
+<text x="830.0" y="59.0" class="t t-s t-b" text-anchor="middle">ns1.redes.example</text>
+<text x="830.0" y="73.0" class="t t-xs t-m" text-anchor="middle">203.0.113.53</text>
+<line x1="830" y1="82" x2="830" y2="580" class="vida"/>
+<line x1="74" y1="120" x2="246" y2="120" class="ln s-apl" marker-end="url(#d11b-apl)" style="stroke-width:1.8"/>
+<text x="160.0" y="112" class="t t-s t-b k-apl" text-anchor="middle">① ¿A de chat.redes.example?</text>
+<text x="160.0" y="135" class="t t-xs t-mono" text-anchor="middle">recursiva: «tráeme la respuesta»</text>
+<line x1="254" y1="180" x2="446" y2="180" class="ln s-apl" marker-end="url(#d11b-apl)" style="stroke-width:1.8"/>
+<text x="350.0" y="172" class="t t-s t-b k-apl" text-anchor="middle">② ¿chat.redes.example?</text>
+<text x="350.0" y="195" class="t t-xs t-mono" text-anchor="middle">iterativa</text>
+<line x1="446" y1="232" x2="254" y2="232" class="ln s-tra" marker-end="url(#d11b-tra)" style="stroke-width:1.8"/>
+<text x="350.0" y="224" class="t t-s t-b k-tra" text-anchor="middle">③ Pregunta a example.</text>
+<text x="350.0" y="247" class="t t-xs t-mono" text-anchor="middle">NS: a.nic.example</text>
+<text x="350.0" y="262" class="t t-xs t-mono" text-anchor="middle">pegamento: 192.0.2.70</text>
+<line x1="254" y1="292" x2="646" y2="292" class="ln s-apl" marker-end="url(#d11b-apl)" style="stroke-width:1.8"/>
+<text x="450.0" y="284" class="t t-s t-b k-apl" text-anchor="middle">④ ¿chat.redes.example?</text>
+<line x1="646" y1="344" x2="254" y2="344" class="ln s-tra" marker-end="url(#d11b-tra)" style="stroke-width:1.8"/>
+<text x="450.0" y="336" class="t t-s t-b k-tra" text-anchor="middle">⑤ Pregunta a ns1</text>
+<text x="450.0" y="359" class="t t-xs t-mono" text-anchor="middle">NS redes.example. + dirección (glue)</text>
+<line x1="254" y1="404" x2="826" y2="404" class="ln s-apl" marker-end="url(#d11b-apl)" style="stroke-width:1.8"/>
+<text x="540.0" y="396" class="t t-s t-b k-apl" text-anchor="middle">⑥ ¿chat.redes.example?</text>
+<line x1="826" y1="456" x2="254" y2="456" class="ln s-red" marker-end="url(#d11b-red)" style="stroke-width:1.8"/>
+<text x="540.0" y="448" class="t t-s t-b k-red" text-anchor="middle">⑦ A 203.0.113.10, TTL 300</text>
+<text x="540.0" y="471" class="t t-xs t-mono" text-anchor="middle">respuesta autoritativa (bandera aa)</text>
+<line x1="246" y1="516" x2="74" y2="516" class="ln s-apl" marker-end="url(#d11b-apl)" style="stroke-width:1.8"/>
+<text x="160.0" y="508" class="t t-s t-b k-apl" text-anchor="middle">⑧ A 203.0.113.10, TTL 300</text>
+<text x="160.0" y="531" class="t t-xs t-mono" text-anchor="middle">el resolvedor la guarda en caché 300 s</text>
+<text x="20" y="596" class="t t-xs t-m" text-anchor="start">Tiempos del ejemplo: portátil-resolvedor 4 ms, resolvedor-raíz 15, -example. 25, -ns1 20 (el RTT de 20 ms de la nube): 64 ms con la caché vacía.</text>
+</svg></div><figcaption><b>Resolución de <code>chat.redes.example</code> con la caché vacía.</b> El portátil le hace una consulta recursiva al resolvedor (①). El resolvedor sigue la jerarquía con consultas iterativas: a la raíz (②) que delega a <code>example.</code> y da el nombre y la dirección de su servidor, <code>a.nic.example</code>, 192.0.2.70 (③), a ese servidor (④) que delega a <code>redes.example.</code> (⑤), y a <code>ns1.redes.example</code> (⑥), que responde con la dirección y el TTL (⑦). El resolvedor se la devuelve al portátil (⑧). Son 8 mensajes y, con los retardos del ejemplo, 64 ms.</figcaption></figure><div class="prose"><p>Con los retardos del ejemplo (4 ms al resolvedor, 15 a la raíz, 25 a <code>example.</code> y 20 a <code>ns1</code>, el RTT (<i>round-trip time</i>) de 20 ms de la nube del curso) la caché vacía cuesta <b>64 ms</b> y 8 mensajes. El laboratorio de esta sección lo muestra con una caché que se va llenando: la segunda vez cuesta 4 ms, y si solo ha vencido la respuesta, pero no las delegaciones, 24 ms.</p></div><div class="lab" id="11-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Un resolvedor animado: escribe un nombre y mira cada consulta desde la raíz hasta el autoritativo, con la caché que se va llenando</h3></div><p class="hint">Elige un nombre y pulsa «Consultar»: el diagrama muestra solo los mensajes que se enviaron de verdad. Consulta otra vez el mismo nombre y mira cómo desaparece. Pasa 5 minutos y vuelve a consultar: la respuesta (TTL 300 s) venció, pero las delegaciones (172.800 s) siguen, y se salta la raíz. Prueba <code>www.redes.example</code> (un CNAME) y <code>noexiste.redes.example</code> (el resolvedor recuerda 60 s que no existe).</p><style>
+[id="11-lab-1"] .d11r-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:8px}
+[id="11-lab-1"] .d11r-svg text{fill:var(--ink);font:500 11px var(--f-mono)}
+[id="11-lab-1"] .d11r-svg .m{fill:var(--muted)}
+[id="11-lab-1"] .d11r-svg .tit{font:600 12px var(--f-display)}
+[id="11-lab-1"] .d11r-svg .vida{stroke:var(--line);stroke-width:1}
+[id="11-lab-1"] .d11r-fila{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+[id="11-lab-1"] .d11r-fila label{display:grid;gap:3px;font:500 .86rem var(--f-display)}
+[id="11-lab-1"] .d11r-fila select{font:500 .86rem var(--f-mono);padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+[id="11-lab-1"] table.d11r-cache{width:100%;border-collapse:collapse;font:500 .8rem var(--f-mono)}
+[id="11-lab-1"] table.d11r-cache th,[id="11-lab-1"] table.d11r-cache td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line)}
+[id="11-lab-1"] table.d11r-cache th{color:var(--muted);font-weight:600}
+</style>
+<div class="d11r-fila">
+  <label>Nombre a resolver<select id="d11r-nom">
+    <option value="chat.redes.example">chat.redes.example (A, TTL 300 s)</option>
+    <option value="www.redes.example">www.redes.example (CNAME a chat)</option>
+    <option value="docs.redes.example">docs.redes.example (A, TTL 3600 s)</option>
+    <option value="noexiste.redes.example">noexiste.redes.example (no existe)</option>
+  </select></label>
+</div>
+<div class="btns">
+  <button type="button" class="primary" id="d11r-ir">Consultar</button>
+  <button type="button" id="d11r-t60">Pasar 60 s</button>
+  <button type="button" id="d11r-t300">Pasar 5 min</button>
+  <button type="button" id="d11r-vac">Vaciar la caché</button>
+</div>
+<svg class="d11r-svg" id="d11r-svg" viewBox="0 0 760 300" role="img" aria-label="Mensajes de la última consulta entre el portátil, el resolvedor y los servidores raíz, de example. y de redes.example."></svg>
+<div class="readout texto" id="d11r-out" aria-live="polite"></div>
+<table class="d11r-cache" id="d11r-cache" aria-label="Caché del resolvedor"></table>
+<p class="hint">Resolvedor del operador 198.51.100.53. Retardos del ejemplo: portátil-resolvedor 4 ms, resolvedor-raíz 15 ms, resolvedor-servidor de example. 25 ms, resolvedor-ns1.redes.example 20 ms. Las delegaciones (NS) duran 172.800 s (2 días); un nombre inexistente se recuerda 60 s. Con la caché vacía, chat.redes.example cuesta 8 mensajes y 64 ms; con las delegaciones guardadas, 4 mensajes y 24 ms; desde la caché, 2 mensajes y 4 ms.</p></div><div class="prose"><p>El mensaje DNS cabe en una cabecera de 12 bytes: un <b>identificador de 16 bits</b> que une cada respuesta con su pregunta, unas banderas (<code>QR</code> pregunta o respuesta, <code>AA</code>, <code>TC</code> truncada, <code>RD</code> recursión deseada, <code>RA</code> recursión disponible), un código de respuesta (<code>NOERROR</code>, <code>NXDOMAIN</code> si el nombre no existe, <code>SERVFAIL</code>) y los contadores de lo que sigue. Se envía por UDP (<i>User Datagram Protocol</i>) al puerto 53, y si la respuesta es demasiado grande, el servidor la marca como truncada (<code>TC</code>) y el cliente repite la pregunta por TCP (<i>Transmission Control Protocol</i>). Con la extensión EDNS(0) (<a href="https://www.rfc-editor.org/rfc/rfc6891" target="_blank" rel="noopener">RFC 6891</a>) el límite original de 512 bytes subió, y la recomendación actual es no pasar de 1.232 bytes por UDP para evitar fragmentación.</p><p>Una última observación: el DNS agrega un <b>viaje antes</b> del primer byte de la conexión. La cuenta del capítulo 10 (80, 60, 40 y 20 ms de RTT hasta el primer byte, con RTT de 20 ms) no incluye esos 4 a 64 ms. Las páginas lo disimulan con la caché y con pistas de precarga.</p></div></section>
+<section><h2>Registros: A, AAAA, CNAME, MX, NS, TXT y SRV</h2><div class="prose"><p>Cada nombre guarda <b>registros de recurso</b> (<i>resource records</i>, RR): nombre, tipo, clase (casi siempre <code>IN</code>, de Internet), TTL y datos.</p><div class="tbl"><table><thead><tr><th>Tipo</th><th>Qué guarda</th><th>Ejemplo del curso</th></tr></thead><tbody><tr><td><code>A</code></td><td>Una dirección IPv4</td><td><code>chat.redes.example</code> → <code>203.0.113.10</code></td></tr><tr><td><code>AAAA</code></td><td>Una dirección IPv6</td><td><code>chat.redes.example</code> → <code>2001:db8:c0de::10</code></td></tr><tr><td><code>CNAME</code></td><td>Un alias: «mi nombre verdadero es otro»</td><td><code>www.redes.example</code> → <code>chat.redes.example</code></td></tr><tr><td><code>MX</code></td><td>A dónde entregar el correo (<i>mail exchanger</i>), con prioridad</td><td><code>redes.example. MX 10 correo.redes.example.</code></td></tr><tr><td><code>NS</code></td><td>A qué servidores se delegó la zona</td><td><code>redes.example. NS ns1.redes.example.</code></td></tr><tr><td><code>TXT</code></td><td>Texto libre: verificar dominios y publicar políticas de correo como SPF (<i>Sender Policy Framework</i>) y DKIM (<i>DomainKeys Identified Mail</i>)</td><td><code>"v=spf1 -all"</code></td></tr><tr><td><code>SRV</code></td><td>Dónde está un servicio: prioridad, peso, puerto y nombre</td><td><code>_chat._udp</code> → puerto 4433 de <code>chat.redes.example</code></td></tr><tr><td><code>SOA</code>, <code>PTR</code></td><td>Inicio de autoridad; el nombre de una dirección (resolución inversa)</td><td></td></tr></tbody></table></div><p>Tres detalles cuestan caro si no se conocen. Un <b>CNAME</b> no puede convivir con otros registros en el mismo nombre, así que no se puede poner en la cima de una zona, donde ya hay SOA y NS. Un nombre con <b>A y AAAA</b> hace que el cliente intente IPv6 y IPv4 casi a la vez y se quede con la más rápida (la técnica <i>Happy Eyeballs</i>, <a href="https://www.rfc-editor.org/rfc/rfc8305" target="_blank" rel="noopener">RFC 8305</a>). Y <b>SRV</b> es la manera de decir un puerto sin fijarlo en el cliente: si el chat usara <code>_chat._udp</code>, cambiar de puerto sería cambiar un registro, no una aplicación. Un tipo nuevo, <code>HTTPS</code> (<a href="https://www.rfc-editor.org/rfc/rfc9460" target="_blank" rel="noopener">RFC 9460</a>), le avisa al navegador, antes de conectar, que el sitio habla HTTP/3: es la contraparte DNS de la cabecera <code>Alt-Svc</code> del capítulo 10.</p></div></section>
+<section><h2>Cachés, TTL y el costo de cambiar un registro</h2><div class="prose"><p>Una respuesta DNS pasa por varias cachés: la del navegador, la del sistema operativo, la del resolvedor del operador. Cada una descuenta el TTL y borra la entrada al llegar a cero. Eso hace que la raíz casi no se entere: el NS de <code>example.</code> o <code>com.</code> se guarda 2 días (172.800 s), así que, después de la primera consulta de la mañana, <b>casi todas las consultas del mundo saltan la raíz</b>. También se guardan las respuestas negativas: «no existe» se recuerda según el último campo del SOA (<a href="https://www.rfc-editor.org/rfc/rfc2308" target="_blank" rel="noopener">RFC 2308</a>), para que un nombre equivocado no se consulte en bucle.</p></div><figure class="fig fig-esquema" id="11-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:780px" role="img" aria-label="Línea de tiempo de la caché de un resolvedor para chat.redes.example con TTL de 300 segundos. En t igual a 0 la consulta llega al autoritativo y se guarda. En t 100 y t 299 la responde la caché, con TTL restante de 200 y 1. En t 301 la entrada expiró y se consulta otra vez al autoritativo. Si el operador cambia la dirección en t 10, los clientes que consultan hasta t 300 reciben todavía la dirección vieja." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="d11c-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="d11c-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="d11c-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="d11c-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="d11c-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="d11c-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">UNA ENTRADA DE CACHÉ CON TTL DE 300 s</text>
+<line x1="70" y1="150" x2="862.0000000000001" y2="150" class="ln" style="stroke-width:2"/>
+<line x1="70.0" y1="145" x2="70.0" y2="155" class="ln"/>
+<text x="70.0" y="172" class="t t-xs t-m" text-anchor="middle">0 s</text>
+<line x1="290.0" y1="145" x2="290.0" y2="155" class="ln"/>
+<text x="290.0" y="172" class="t t-xs t-m" text-anchor="middle">100 s</text>
+<line x1="510.00000000000006" y1="145" x2="510.00000000000006" y2="155" class="ln"/>
+<text x="510.00000000000006" y="172" class="t t-xs t-m" text-anchor="middle">200 s</text>
+<line x1="730.0" y1="145" x2="730.0" y2="155" class="ln"/>
+<text x="730.0" y="172" class="t t-xs t-m" text-anchor="middle">300 s</text>
+<line x1="862.0000000000001" y1="145" x2="862.0000000000001" y2="155" class="ln"/>
+<text x="862.0000000000001" y="172" class="t t-xs t-m" text-anchor="middle">360 s</text>
+<rect x="70" y="110" width="660.0" height="26" rx="4" class="c-tra"/>
+<text x="400.0" y="128" class="t t-s t-b" text-anchor="middle">en caché: TTL de 300 s baja hasta 0</text>
+<line x1="70.0" y1="180" x2="70.0" y2="226" class="ln s-warm" style="stroke-width:1.5"/>
+<text x="74.0" y="240" class="t t-s t-b k-warm" text-anchor="start">t=0: miss</text>
+<text x="74.0" y="254" class="t t-s k-warm" text-anchor="start">va al autoritativo</text>
+<line x1="290.0" y1="180" x2="290.0" y2="266" class="ln s-apl" style="stroke-width:1.5"/>
+<text x="290.0" y="280" class="t t-s t-b k-apl" text-anchor="middle">t=100: hit</text>
+<text x="290.0" y="294" class="t t-s k-apl" text-anchor="middle">TTL restante 200</text>
+<line x1="727.8000000000001" y1="180" x2="727.8000000000001" y2="226" class="ln s-apl" style="stroke-width:1.5"/>
+<text x="723.8000000000001" y="240" class="t t-s t-b k-apl" text-anchor="end">t=299: hit</text>
+<text x="723.8000000000001" y="254" class="t t-s k-apl" text-anchor="end">TTL restante 1</text>
+<line x1="732.2" y1="180" x2="732.2" y2="286" class="ln s-warm" style="stroke-width:1.5"/>
+<text x="736.2" y="300" class="t t-s t-b k-warm" text-anchor="start">t=301: miss</text>
+<text x="736.2" y="314" class="t t-s k-warm" text-anchor="start">expiró, otra vez</text>
+<text x="736.2" y="328" class="t t-s k-warm" text-anchor="start">al autoritativo</text>
+<rect x="30" y="330" width="320" height="60" rx="6" class="caja" />
+<text x="190" y="350" class="t t-s t-b" text-anchor="middle">Cambio de dirección en t=10:</text>
+<text x="190" y="366" class="t t-s" text-anchor="middle">quien consultó en t=0 sigue viendo la vieja</text>
+<text x="190" y="382" class="t t-s" text-anchor="middle">hasta t=300: el costo de cambiar es el TTL.</text>
+</svg></div><figcaption><b>Una entrada de caché con TTL de 300 s.</b> En t=0 el resolvedor consulta al autoritativo y guarda la respuesta. En t=100 y en t=299 la entrada sigue viva: responde desde la caché, con 200 s y 1 s de TTL restante. En t=301 expiró y se vuelve a consultar. Si el operador cambia la dirección en t=10, el que consultó en t=0 sigue viendo la vieja hasta t=300.</figcaption></figure><div class="prose"><p>La caché ahorra consultas, pero tiene un costo: <b>cambiar un registro no es instantáneo</b>. Si hoy cambias <code>chat.redes.example</code> a otra dirección, cada resolvedor seguirá entregando la vieja hasta que venza lo que guardó. En el peor caso, TTL segundos; en promedio, la mitad. Con 300 s la espera es de cinco minutos; con un día, de un día. Las dos perillas del TTL empujan en direcciones opuestas:</p><ul><li><b>TTL corto</b> (60 s): los cambios se propagan rápido, y se puede mover un servicio entre centros de datos o cambiarlo en un incidente. Pero el autoritativo recibe más consultas y cada primera visita es más lenta.</li><li><b>TTL largo</b> (1 día): carga mínima, pero un cambio tarda un día, y si el servidor muere no hay forma de desviar a los clientes.</li></ul><p>La práctica estándar para un cambio planeado es <b>bajar el TTL con anticipación</b> (al menos lo que duraba el viejo), hacer el cambio y volver a subirlo. Y hay un matiz que no se resuelve con configuración: algunos programas y resolvedores ignoran el TTL o lo estiran, así que nunca hay garantía de que todos vean el cambio a la vez.</p></div><div class="lab" id="11-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Cambia el TTL de un registro y simula un cambio de dirección: mira cuánto tardan los clientes en ver la nueva</h3></div><p class="hint">Elige el TTL y mira la curva de resolvedores que ya devuelven la dirección nueva. Con 300 s (el del chat), todos la ven en 5 minutos como máximo, la mitad en unos 2 minutos y medio. Súbelo a un día y compara; bájalo a 10 s y mira cuánto crece la carga del autoritativo.</p><style>
+[id="11-lab-2"] .d11t-svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:8px}
+[id="11-lab-2"] .d11t-svg text{fill:var(--ink);font:500 11px var(--f-mono)}
+[id="11-lab-2"] .d11t-svg .m{fill:var(--muted)}
+[id="11-lab-2"] .d11t-svg .eje{stroke:var(--line);stroke-width:1}
+[id="11-lab-2"] .d11t-svg .curva{stroke:var(--c-apl);stroke-width:2.5;fill:none}
+[id="11-lab-2"] .d11t-svg .vieja{fill:var(--warm-soft)}
+[id="11-lab-2"] .d11t-svg .marca{stroke:var(--warm);stroke-width:1.5;stroke-dasharray:4 3}
+</style>
+<div class="btns" role="group" aria-label="TTL de ejemplo">
+  <button type="button" data-ttl="60">60 s</button>
+  <button type="button" data-ttl="300">300 s (el del chat)</button>
+  <button type="button" data-ttl="3600">1 hora</button>
+  <button type="button" data-ttl="86400">1 día</button>
+</div>
+<div class="ctls">
+  <div class="ctl"><label for="d11t-ttl">TTL del registro cuando se hace el cambio</label><output id="d11t-ttl-o"></output><input type="range" id="d11t-ttl" min="0" max="9" step="1" value="4"></div>
+  <div class="ctl"><label for="d11t-n">Resolvedores que lo tienen en caché</label><output id="d11t-n-o"></output><input type="range" id="d11t-n" min="50" max="1000" step="50" value="200"></div>
+</div>
+<div class="btns"><button type="button" id="d11t-sem">Otra semilla</button></div>
+<svg class="d11t-svg" id="d11t-svg" viewBox="0 0 760 300" role="img" aria-label="Fracción de resolvedores que ya devuelven la dirección nueva en función del tiempo desde el cambio"></svg>
+<div class="readout texto" id="d11t-out" aria-live="polite"></div>
+<p class="hint">En t = 0 el equipo del servidor del chat cambia el registro A de chat.redes.example de 203.0.113.10 a otra dirección. Cada resolvedor guardó la respuesta vieja en un momento distinto: le quedan entre 0 y TTL segundos de vida, al azar (semilla fija; el botón la cambia). Mientras la entrada viva, entrega la dirección vieja; al expirar, pregunta de nuevo y recibe la nueva. La curva es la fracción que ya ve la dirección nueva. Cada resolvedor renueva una vez por TTL, así que el autoritativo recibe N/TTL consultas por segundo.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Sigue la delegación de un dominio y mira el TTL de cada respuesta</h3></div><p>Vas a ver los tres niveles de la resolución real de un dominio público y cómo baja el TTL de una respuesta guardada. Son consultas de solo lectura. En Linux y macOS <code>dig +trace</code> recorre la jerarquía desde la raíz; en Windows no hay <code>dig</code>, y <code>Resolve-DnsName</code> le pide a tu resolvedor, que ya tiene las delegaciones en caché.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>Resolve-DnsName -Name com -Type NS -DnsOnly</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Resolve-DnsName -Name example.com -Type NS -DnsOnly</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>Resolve-DnsName -Name example.com -Type A -DnsOnly</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>dig +trace example.com</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>dig example.com NS +noall +answer</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>dig example.com A +noall +answer</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Corre la última línea dos veces con unos segundos de diferencia.</span></li><li><span>En Linux y macOS, en la salida de <code>dig +trace</code>, busca los tres saltos: los servidores de la raíz, los de <code>com.</code> y los de <code>example.com</code>.</span></li></ol><p><b>Qué observar:</b> el TTL del NS de <code>com</code> ronda un día (86.400 s o 172.800 s según el servidor) y el de la dirección es mucho más corto; en la segunda consulta, el TTL de la dirección <b>baja</b>, porque la sirve tu resolvedor desde su caché. En <code>dig +trace</code> se ve la delegación de la raíz al dominio de primer nivel y de este al autoritativo. Los números concretos dependen del dominio y de tu resolvedor.</p></div></section>
+<section><h2><i>Anycast</i>: trece nombres de raíz y cientos de servidores</h2><div class="prose"><p>La raíz tiene un problema: es el punto del que depende todo, y se esperaría que fuera un solo equipo. La realidad es opuesta. Hay <b>trece nombres</b> de servidores raíz, de <code>a.root-servers.net</code> a <code>m.root-servers.net</code>, operados por doce organizaciones. Trece, porque en los años ochenta la lista de direcciones tenía que caber en un paquete UDP de 512 bytes. Pero detrás de cada nombre hay <b>más de mil instancias</b> repartidas por el mundo, y la cuenta crece.</p><p>El truco es <b>anycast</b> (el prefijo se anuncia por BGP, <i>Border Gateway Protocol</i>, el capítulo 6, desde muchas sedes a la vez). Cada router elige, como siempre, el camino BGP más corto hacia ese prefijo: cada sonda o resolvedor llega a la sede más cercana en términos de BGP, sin saberlo. Si una sede cae, retira su anuncio y el tráfico fluye a la siguiente. Así se logran tres cosas: <b>latencia baja</b> (la sede más cercana responde), <b>reparto de la carga</b> (cada sede ve solo las consultas de su región) y <b>resistencia a ataques</b> de denegación de servicio, porque un diluvio de consultas se reparte entre cientos de sedes.</p></div><figure class="fig fig-mapa" id="11-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:780px" role="img" aria-label="Anycast. Un mismo prefijo de una dirección de servidor raíz se anuncia por BGP desde tres sedes distintas: una en Europa, una en América del Sur y una en Asia. Cada sonda o resolvedor llega a la sede más cercana en términos de BGP, sin saberlo. Si una sede cae, el anuncio desaparece y el tráfico va a la siguiente." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="d11d-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="d11d-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="d11d-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="d11d-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="d11d-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="d11d-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">ANYCAST: UNA DIRECCIÓN, MUCHAS SEDES</text>
+<rect x="370" y="60" width="160" height="60" rx="6" class="c-red" />
+<text x="450.0" y="88.0" class="t t-s t-b" text-anchor="middle">Una dirección anycast</text>
+<text x="450.0" y="102.0" class="t t-xs t-m" text-anchor="middle">la de un nombre raíz</text>
+<rect x="110" y="220" width="160" height="56" rx="6" class="c-apl" />
+<text x="190.0" y="246.0" class="t t-s t-b" text-anchor="middle">Sede Europa</text>
+<text x="190.0" y="260.0" class="t t-xs t-m" text-anchor="middle">instancia 1</text>
+<line x1="450" y1="120" x2="190" y2="220" class="ln ln-d s-red" style="stroke-width:1.5"/>
+<rect x="370" y="220" width="160" height="56" rx="6" class="c-apl" />
+<text x="450.0" y="246.0" class="t t-s t-b" text-anchor="middle">Sede Sudamérica</text>
+<text x="450.0" y="260.0" class="t t-xs t-m" text-anchor="middle">instancia 2</text>
+<line x1="450" y1="120" x2="450" y2="220" class="ln ln-d s-red" style="stroke-width:1.5"/>
+<rect x="630" y="220" width="160" height="56" rx="6" class="c-apl" />
+<text x="710.0" y="246.0" class="t t-s t-b" text-anchor="middle">Sede Asia</text>
+<text x="710.0" y="260.0" class="t t-xs t-m" text-anchor="middle">instancia 3</text>
+<line x1="450" y1="120" x2="710" y2="220" class="ln ln-d s-red" style="stroke-width:1.5"/>
+<text x="450" y="170" class="t t-xs t-m" text-anchor="middle">mismo prefijo anunciado por BGP desde cada sede</text>
+<rect x="40" y="350" width="150" height="44" rx="6" class="c-fis" />
+<text x="115.0" y="376.0" class="t t-s t-b" text-anchor="middle">Sonda en Madrid</text>
+<line x1="115" y1="350" x2="190" y2="276" class="ln s-fis" marker-end="url(#d11d-fis)" style="stroke-width:2"/>
+<rect x="260" y="350" width="150" height="44" rx="6" class="c-fis" />
+<text x="335.0" y="376.0" class="t t-s t-b" text-anchor="middle">Resolvedor en Quito</text>
+<line x1="335" y1="350" x2="450" y2="276" class="ln s-fis" marker-end="url(#d11d-fis)" style="stroke-width:2"/>
+<rect x="500" y="350" width="150" height="44" rx="6" class="c-fis" />
+<text x="575.0" y="376.0" class="t t-s t-b" text-anchor="middle">Sonda en Lima</text>
+<line x1="575" y1="350" x2="450" y2="276" class="ln s-fis" marker-end="url(#d11d-fis)" style="stroke-width:2"/>
+<rect x="730" y="350" width="150" height="44" rx="6" class="c-fis" />
+<text x="805.0" y="376.0" class="t t-s t-b" text-anchor="middle">Sonda en Seúl</text>
+<line x1="805" y1="350" x2="710" y2="276" class="ln s-fis" marker-end="url(#d11d-fis)" style="stroke-width:2"/>
+<text x="450" y="424" class="t t-s" text-anchor="middle">Cada cliente llega a la sede con el camino BGP más corto, sin saber que hay otras.</text>
+</svg></div><figcaption><b>Anycast.</b> El mismo prefijo, el de un nombre raíz, se anuncia por BGP desde tres sedes: Europa, Sudamérica y Asia. Cada sonda llega a la sede más cercana por BGP: la de Madrid a la europea, el resolvedor de Quito y la sonda de Lima a la sudamericana, y la de Seúl a la asiática. Si cae la sede sudamericana, desaparece su anuncio y esos clientes pasan a otra.</figcaption></figure><div class="prose"><p>Anycast funciona bien para UDP, porque cada consulta es independiente: si en medio de una ráfaga el camino BGP cambia de sede, la siguiente pregunta llega a otra y sale igual. Con TCP o con QUIC, un cambio de ruta a mitad de la conexión puede mandar los paquetes a una sede que no conoce esa conversación. Por eso los servidores anycast de conexión cuidan mucho sus anuncios, y la medición con RIPE Atlas (la red de sondas del registro regional europeo, el RIPE NCC, <i>Réseaux IP Européens Network Coordination Centre</i>) del capítulo 14 permite ver qué sede responde a cada sonda.</p></div></section>
+<section><h2>Envenenamiento de caché, el ataque de Kaminsky y DNSSEC (las firmas están en Criptografía)</h2><div class="prose"><p>El DNS clásico <b>no autentica</b>: el resolvedor acepta una respuesta si coincide con su pregunta (el nombre, el tipo y el identificador de 16 bits) y llega por el puerto desde el que preguntó. Si un atacante logra colar una respuesta falsa antes que la verdadera, el resolvedor la guarda, y <b>todos los clientes</b> que dependen de él reciben la dirección del atacante hasta que venza el TTL: eso es el <b>envenenamiento de caché</b> (<i>cache poisoning</i>).</p><p>Con 65.536 identificadores posibles, adivinar parecía difícil, porque una respuesta falsa acierta con una probabilidad de 1/65.536 y, si falla, el resolvedor guarda la verdadera y hay que esperar al vencimiento del TTL para intentar de nuevo. En 2008, Dan Kaminsky mostró que no hay que esperar: se piden al resolvedor <b>nombres que no existen</b> (<code>aaaa.redes.example</code>, <code>aaab.redes.example</code>...), que nunca están en caché y fuerzan una consulta al autoritativo. En cada una, el atacante inunda al resolvedor con respuestas falsas con identificadores distintos, y cada respuesta falsa lleva en su sección de autoridad un NS falso que dice «<code>redes.example.</code> la atiende <code>ns1.redes.example</code>» y en la sección adicional el pegamento «<code>ns1.redes.example</code> es 192.0.2.66». Si una acierta, el resolvedor guarda la delegación falsa de <b>toda la zona</b>, no de un solo nombre.</p></div><figure class="fig fig-flujo" id="11-diagrama-5"><div class="lienzo"><svg viewBox="0 0 920 500" style="min-width:840px" role="img" aria-label="Ataque de Kaminsky. El atacante pide al resolvedor nombres que no existen en la zona objetivo, como aaaa.redes.example. El resolvedor pregunta al autoritativo y mientras tanto el atacante inunda al resolvedor con respuestas falsas que adivinan el identificador de 16 bits y llevan en la sección adicional la dirección falsa de ns1. Si una respuesta acierta, el resolvedor guarda la delegación falsa. Con el puerto de origen aleatorio, el atacante debe adivinar además el puerto." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="d11e-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="d11e-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="d11e-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="d11e-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="d11e-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="d11e-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">EL ATAQUE DE KAMINSKY (2008): ADIVINAR LA RESPUESTA ANTES QUE EL AUTORITATIVO</text>
+<rect x="15.0" y="40" width="130" height="42" rx="6" class="c-fis" />
+<text x="80.0" y="59.0" class="t t-s t-b" text-anchor="middle">Atacante</text>
+<text x="80.0" y="73.0" class="t t-xs t-m" text-anchor="middle">fuera del camino</text>
+<line x1="80" y1="82" x2="80" y2="470" class="vida"/>
+<rect x="375.0" y="40" width="130" height="42" rx="6" class="c-enl" />
+<text x="440.0" y="59.0" class="t t-s t-b" text-anchor="middle">Resolvedor</text>
+<text x="440.0" y="73.0" class="t t-xs t-m" text-anchor="middle">198.51.100.53</text>
+<line x1="440" y1="82" x2="440" y2="470" class="vida"/>
+<rect x="735.0" y="40" width="130" height="42" rx="6" class="c-red" />
+<text x="800.0" y="59.0" class="t t-s t-b" text-anchor="middle">ns1.redes.example</text>
+<text x="800.0" y="73.0" class="t t-xs t-m" text-anchor="middle">203.0.113.53</text>
+<line x1="800" y1="82" x2="800" y2="470" class="vida"/>
+<line x1="84" y1="120" x2="436" y2="120" class="ln s-apl" marker-end="url(#d11e-apl)" style="stroke-width:1.8"/>
+<text x="260.0" y="112" class="t t-s t-b k-apl" text-anchor="middle">① ¿aaaa.redes.example?</text>
+<text x="260.0" y="135" class="t t-xs t-mono" text-anchor="middle">un nombre inventado: nunca está en caché</text>
+<line x1="444" y1="180" x2="796" y2="180" class="ln s-apl" marker-end="url(#d11e-apl)" style="stroke-width:1.8"/>
+<text x="620.0" y="172" class="t t-s t-b k-apl" text-anchor="middle">② ¿aaaa.redes.example?</text>
+<text x="620.0" y="195" class="t t-xs t-mono" text-anchor="middle">ID = 0x3F2A, puerto 41873</text>
+<line x1="84" y1="250" x2="436" y2="250" class="ln s-warm" marker-end="url(#d11e-warm)" style="stroke-width:1.8"/>
+<text x="260.0" y="242" class="t t-s t-b k-warm" text-anchor="middle">③ Ráfaga de respuestas falsas</text>
+<text x="260.0" y="265" class="t t-xs t-mono" text-anchor="middle">ID = 0x0000, 0x0001, ... (65.536 posibilidades)</text>
+<text x="260" y="278" class="t t-xs t-mono" text-anchor="middle">cada falsa trae: NXDOMAIN + «ns1 está en 192.0.2.66»</text>
+<line x1="796" y1="340" x2="444" y2="340" class="ln s-red" marker-end="url(#d11e-red)" style="stroke-width:1.8"/>
+<text x="620.0" y="332" class="t t-s t-b k-red" text-anchor="middle">④ La verdadera: NXDOMAIN</text>
+<text x="620.0" y="355" class="t t-xs t-mono" text-anchor="middle">llega tarde si alguna falsa acertó el ID</text>
+<text x="440" y="392" class="t t-s k-warm" text-anchor="middle">Si una falsa acertó, la caché guarda: NS de redes.example. = ns1 en 192.0.2.66 (la del atacante).</text>
+<text x="440" y="412" class="t t-s" text-anchor="middle">Cada intento cuesta un nombre nuevo (aaab, aaac...) y el atacante repite sin esperar el TTL.</text>
+<text x="440" y="440" class="t t-s t-b" text-anchor="middle">Defensa: puerto de origen aleatorio (2^16 × 2^16 ≈ 4·10^9 combinaciones) y DNSSEC.</text>
+</svg></div><figcaption><b>El ataque de Kaminsky.</b> El atacante pide un nombre inventado (①), el resolvedor lo consulta al autoritativo (②) y el atacante lanza una ráfaga de respuestas con identificadores adivinados (③). Si una acierta antes que la verdadera (④), la caché queda con la delegación falsa de <code>redes.example.</code>. Cada intento cuesta un nombre nuevo y no espera al TTL. La defensa: aleatorizar también el puerto de origen y firmar la zona con DNSSEC.</figcaption></figure><div class="prose"><p>Una cuenta aproximada. Con 100 respuestas falsas por intento, la probabilidad de acertar el identificador es de 100/65.536 (0,15 %); el atacante necesita unos 655 intentos, y a 20 ms cada uno (el RTT al autoritativo), unos <b>13 segundos</b>. La defensa inmediata, que todos los resolvedores aplicaron en el verano de 2008, fue <b>aleatorizar el puerto de origen</b>: el atacante debe acertar el identificador (16 bits) y el puerto (otros 16 bits como máximo, unos 4·10⁹ combinaciones): con las mismas cifras, el mismo ataque pasa de 13 segundos a unos 10 <b>días</b> (y en la práctica el rango de puertos es menor, así que es una cota optimista). Eso solo sube el costo del ataque; no lo elimina.</p><p>La defensa de fondo es <b>DNSSEC</b> (<a href="https://www.rfc-editor.org/rfc/rfc4033" target="_blank" rel="noopener">RFC 4033</a> a <a href="https://www.rfc-editor.org/rfc/rfc4035" target="_blank" rel="noopener">4035</a>), que no cifra nada: agrega <b>firmas digitales</b> a las respuestas, de modo que el resolvedor pueda verificar que vienen del dueño de la zona y no se alteraron. Cada zona tiene un par de claves; los registros se firman y la firma viaja en un registro <code>RRSIG</code> (<i>resource record signature</i>); la clave pública, en un <code>DNSKEY</code> (<i>DNS public key</i>). ¿Cómo se sabe que la clave de <code>redes.example.</code> es la verdadera? La zona de arriba publica un registro <code>DS</code> (<i>delegation signer</i>, el firmante de la delegación) con el resumen (<i>hash</i>) de esa clave, firmado con su propia clave, y así hasta la raíz, cuya clave el resolvedor ya trae configurada: el <b>ancla de confianza</b> (<i>trust anchor</i>). La raíz se firmó en 2010. Qué es una firma digital y cómo se calcula está en <a href="https://aaramirez.github.io/criptografia/temario.html" target="_blank" rel="noopener">Criptografía</a>.</p></div><figure class="fig fig-esquema" id="11-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 440" style="min-width:780px" role="img" aria-label="Cadena de confianza de DNSSEC. El resolvedor tiene el ancla de confianza, la clave de la raíz. La raíz firma con RRSIG el registro DS de example., que apunta a la clave de example.; esa zona firma el DS de redes.example., que apunta a su clave; y redes.example. firma con RRSIG el registro A de chat.redes.example. Cada eslabón valida al siguiente." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="d11f-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="d11f-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="d11f-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="d11f-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="d11f-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="d11f-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">DNSSEC: CADA ZONA FIRMA, Y LA DE ARRIBA GARANTIZA SU CLAVE</text>
+<rect x="30" y="44" width="330" height="52" rx="6" class="c-fis" />
+<text x="195.0" y="68.0" class="t t-s t-b" text-anchor="middle">Ancla de confianza</text>
+<text x="195.0" y="82.0" class="t t-xs t-m" text-anchor="middle">clave de la raíz, en el resolvedor</text>
+<line x1="195" y1="96" x2="195" y2="120" class="ln s-warm" marker-end="url(#d11f-warm)" style="stroke-width:2"/>
+<text x="205" y="112" class="t t-xs t-m" text-anchor="start">valida</text>
+<rect x="30" y="120" width="330" height="52" rx="6" class="c-apl" />
+<text x="195.0" y="144.0" class="t t-s t-b" text-anchor="middle">«.»</text>
+<text x="195.0" y="158.0" class="t t-xs t-m" text-anchor="middle">DNSKEY y RRSIG; DS de example.</text>
+<line x1="195" y1="172" x2="195" y2="196" class="ln s-warm" marker-end="url(#d11f-warm)" style="stroke-width:2"/>
+<text x="205" y="188" class="t t-xs t-m" text-anchor="start">valida</text>
+<rect x="30" y="196" width="330" height="52" rx="6" class="c-tra" />
+<text x="195.0" y="220.0" class="t t-s t-b" text-anchor="middle">example.</text>
+<text x="195.0" y="234.0" class="t t-xs t-m" text-anchor="middle">DNSKEY y RRSIG; DS de redes.example.</text>
+<line x1="195" y1="248" x2="195" y2="272" class="ln s-warm" marker-end="url(#d11f-warm)" style="stroke-width:2"/>
+<text x="205" y="264" class="t t-xs t-m" text-anchor="start">valida</text>
+<rect x="30" y="272" width="330" height="52" rx="6" class="c-red" />
+<text x="195.0" y="296.0" class="t t-s t-b" text-anchor="middle">redes.example.</text>
+<text x="195.0" y="310.0" class="t t-xs t-m" text-anchor="middle">DNSKEY y RRSIG del registro A</text>
+<line x1="195" y1="324" x2="195" y2="348" class="ln s-warm" marker-end="url(#d11f-warm)" style="stroke-width:2"/>
+<text x="205" y="340" class="t t-xs t-m" text-anchor="start">valida</text>
+<rect x="30" y="348" width="330" height="52" rx="6" class="caja" />
+<text x="195.0" y="372.0" class="t t-s t-b" text-anchor="middle">chat.redes.example</text>
+<text x="195.0" y="386.0" class="t t-xs t-m" text-anchor="middle">A 203.0.113.10 + RRSIG</text>
+<text x="400" y="70" class="t t-s t-b" text-anchor="start">Qué prueba cada pieza:</text>
+<text x="400" y="96" class="t t-s" text-anchor="start">DNSKEY: la clave pública de la zona.</text>
+<text x="400" y="116" class="t t-s" text-anchor="start">RRSIG: la firma de un conjunto de registros.</text>
+<text x="400" y="136" class="t t-s" text-anchor="start">DS: el resumen (hash) de la clave de la zona hija,</text>
+<text x="400" y="156" class="t t-s" text-anchor="start">   firmado en la zona madre.</text>
+<text x="400" y="176" class="t t-s" text-anchor="start">Si algo no valida, el resolvedor responde SERVFAIL.</text>
+<text x="400" y="196" class="t t-s" text-anchor="start"></text>
+<text x="400" y="216" class="t t-s t-b" text-anchor="start">Qué NO hace DNSSEC:</text>
+<text x="400" y="236" class="t t-s" text-anchor="start">no cifra las consultas y no oculta quién pregunta.</text>
+<text x="400" y="256" class="t t-s" text-anchor="start">Solo asegura que la respuesta no fue alterada.</text>
+</svg></div><figcaption><b>La cadena de confianza de DNSSEC.</b> El resolvedor confía en la clave de la raíz (el ancla). La raíz firma el <code>DS</code> de <code>example.</code>, que apunta a su clave; <code>example.</code> firma el <code>DS</code> de <code>redes.example.</code>; y <code>redes.example.</code> firma con <code>RRSIG</code> el registro <code>A</code> de <code>chat.redes.example</code>. Cada eslabón valida al siguiente. Si una firma no valida, el resolvedor responde <code>SERVFAIL</code> y no entrega la dirección.</figcaption></figure><div class="prose"><p>DNSSEC tiene límites que conviene saber: no protege la <b>privacidad</b> (la consulta va en claro), añade tamaño a las respuestas (más fragmentación, más tráfico para ataques de amplificación), y obliga a la zona a firmar y a rotar claves con cuidado, porque un error de firma deja el dominio inaccesible. Por eso su adopción es parcial.</p></div></section>
+<section><h2>DNS sobre HTTPS y sobre TLS: privacidad y quién ve tus consultas</h2><div class="prose"><p>Una consulta DNS clásica va por UDP 53 <b>en claro</b>: la red de la casa, el operador y cualquier intermediario ven cada nombre que consultas, aunque la conexión después esté cifrada. Dos protocolos cifran el tramo entre el portátil y el resolvedor: <b>DNS sobre TLS</b> (DoT, <a href="https://www.rfc-editor.org/rfc/rfc7858" target="_blank" rel="noopener">RFC 7858</a>, puerto 853) y <b>DNS sobre HTTPS</b> (DoH, <a href="https://www.rfc-editor.org/rfc/rfc8484" target="_blank" rel="noopener">RFC 8484</a>, puerto 443, que parece tráfico web), y desde 2022 <b>DNS sobre QUIC</b> (DoQ, <a href="https://www.rfc-editor.org/rfc/rfc9250" target="_blank" rel="noopener">RFC 9250</a>).</p></div><figure class="fig fig-comparacion" id="11-diagrama-7"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:780px" role="img" aria-label="Quién ve qué en una consulta DNS. Con DNS clásico por UDP 53, la red de la casa, el operador y cualquier intermediario ven el nombre consultado; el resolvedor lo ve también. Con DNS sobre HTTPS o sobre TLS, la red y el operador solo ven una conexión cifrada hacia el resolvedor, pero el resolvedor sigue viendo todos los nombres." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="d11g-apl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-apl"/></marker><marker id="d11g-tra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-tra"/></marker><marker id="d11g-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-red"/></marker><marker id="d11g-enl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-enl"/></marker><marker id="d11g-fis" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-fis"/></marker><marker id="d11g-warm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="k-warm"/></marker></defs>
+<text x="20" y="22" class="t t-xs t-b t-m" text-anchor="start">QUIÉN VE EL NOMBRE QUE CONSULTAS</text>
+<text x="300" y="52" class="t t-s t-b" text-anchor="middle">Wi-Fi de la casa</text>
+<text x="450" y="52" class="t t-s t-b" text-anchor="middle">Operador</text>
+<text x="600" y="52" class="t t-s t-b" text-anchor="middle">Resolvedor</text>
+<text x="750" y="52" class="t t-s t-b" text-anchor="middle">Autoritativo</text>
+<text x="20" y="106" class="t t-s t-b" text-anchor="start">DNS clásico (UDP 53)</text>
+<rect x="236" y="70" width="128" height="60" rx="6" class="c-enl" />
+<text x="300.0" y="104.0" class="t t-xs" text-anchor="middle">ve el nombre</text>
+<rect x="386" y="70" width="128" height="60" rx="6" class="c-enl" />
+<text x="450.0" y="104.0" class="t t-xs" text-anchor="middle">ve el nombre</text>
+<rect x="536" y="70" width="128" height="60" rx="6" class="c-enl" />
+<text x="600.0" y="104.0" class="t t-xs" text-anchor="middle">ve el nombre</text>
+<rect x="686" y="70" width="128" height="60" rx="6" class="c-enl" />
+<text x="750.0" y="104.0" class="t t-xs" text-anchor="middle">ve el nombre</text>
+<text x="20" y="192" class="t t-s t-b" text-anchor="start">DoT (TLS, puerto 853)</text>
+<rect x="236" y="156" width="128" height="60" rx="6" class="c-red" />
+<text x="300.0" y="190.0" class="t t-xs" text-anchor="middle">solo ve que usas DoT</text>
+<rect x="386" y="156" width="128" height="60" rx="6" class="c-red" />
+<text x="450.0" y="190.0" class="t t-xs" text-anchor="middle">solo bytes cifrados</text>
+<rect x="536" y="156" width="128" height="60" rx="6" class="c-enl" />
+<text x="600.0" y="190.0" class="t t-xs" text-anchor="middle">ve el nombre</text>
+<rect x="686" y="156" width="128" height="60" rx="6" class="c-enl" />
+<text x="750.0" y="190.0" class="t t-xs" text-anchor="middle">ve el nombre</text>
+<text x="20" y="278" class="t t-s t-b" text-anchor="start">DoH (HTTPS, puerto 443)</text>
+<rect x="236" y="242" width="128" height="60" rx="6" class="c-red" />
+<text x="300.0" y="276.0" class="t t-xs" text-anchor="middle">parece tráfico web</text>
+<rect x="386" y="242" width="128" height="60" rx="6" class="c-red" />
+<text x="450.0" y="276.0" class="t t-xs" text-anchor="middle">solo bytes cifrados</text>
+<rect x="536" y="242" width="128" height="60" rx="6" class="c-enl" />
+<text x="600.0" y="276.0" class="t t-xs" text-anchor="middle">ve el nombre</text>
+<rect x="686" y="242" width="128" height="60" rx="6" class="c-enl" />
+<text x="750.0" y="276.0" class="t t-xs" text-anchor="middle">ve el nombre</text>
+<text x="20" y="350" class="t t-xs t-m" text-anchor="start">Verde: el nombre queda a la vista. Azul: oculto para ese tramo.</text>
+<text x="20" y="372" class="t t-s t-b" text-anchor="start">Cifrar el tramo no oculta el nombre del resolvedor: cambia quién lo ve, no que alguien lo vea.</text>
+</svg></div><figcaption><b>Quién ve el nombre que consultas.</b> Con DNS clásico (UDP 53), el nombre es visible en la red de la casa, en el operador, en el resolvedor y en el autoritativo. Con DoT y con DoH, la red y el operador solo ven bytes cifrados hacia el resolvedor; con DoH, ni siquiera se distingue de otro tráfico web. En todos los casos, el resolvedor y el autoritativo siguen viendo el nombre.</figcaption></figure><div class="prose"><p>Hay que entender bien lo que se gana y lo que no. Se oculta el nombre a quien mira el cable, pero <b>cambia quién lo ve, no que alguien lo vea</b>: el resolvedor sigue conociendo todas tus consultas, y si lo cambias del de tu operador al de un proveedor público, le entregas ese historial a otro. Además, el nombre se filtra por otro lado: el SNI (<i>Server Name Indication</i>) del saludo TLS a menudo lo revela otra vez, salvo que se use ECH (<i>Encrypted Client Hello</i>). Los operadores de red también pierden herramientas legítimas (filtros de seguridad, control parental), y por eso los navegadores y los sistemas piden primero al resolvedor de la red si admite DoH o DoT.</p></div><div class="caso"><b>Un caso real</b><p>Un operador FTTH (<i>fiber to the home</i>, fibra hasta el hogar) de la región tuvo un fallo parcial: un cambio de dirección del servidor de su portal de clientes se hizo con el TTL de un día, el valor que había quedado desde años atrás. Después del cambio, el servidor viejo se apagó, y durante horas cada resolvedor que tenía la dirección vieja en caché, incluidos los de otros operadores, llevaba a los clientes a una página que no respondía. Solo el equipo que bajó a 300 s el TTL de los registros críticos, una semana antes de los cambios siguientes, evitó que se repitiera. La lección es de este capítulo: el TTL no se elige por comodidad, se elige por el tiempo que se tolera tener datos viejos.</p></div><div class="ml"><b>En la práctica</b><p><b>Antes de un cambio de DNS, mira el TTL de lo que vas a cambiar.</b> Corre <code>dig</code> (o <code>Resolve-DnsName</code>) sobre el nombre y lee el TTL de la respuesta: es el tiempo máximo que algunos clientes seguirán viendo el valor viejo. Si es de horas, <b>bájalo primero</b> y espera ese mismo tiempo antes de tocar el registro. Y no apagues el servidor viejo hasta que pase el TTL original.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Consulta un resolvedor público por HTTPS</h3></div><p>Vas a hacer una consulta DNS sobre HTTPS (DoH) con <code>curl</code>, sin ningún programa especial, y a ver los indicadores de validación. Es solo lectura.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>curl.exe -s -H "accept: application/dns-json" "https://cloudflare-dns.com/dns-query?name=example.com&amp;type=A"</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>curl -s -H "accept: application/dns-json" "https://cloudflare-dns.com/dns-query?name=example.com&amp;type=A"</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Busca el campo <code>Answer</code> con su <code>TTL</code> y los campos <code>RD</code>, <code>RA</code> y <code>AD</code>.</span></li><li><span>Repite la consulta con <code>type=AAAA</code> y con un nombre inventado, como <code>name=noexiste-12345.example.com</code>, y mira el campo <code>Status</code>.</span></li></ol><p><b>Qué observar:</b> esta es la variante JSON de Cloudflare; el <a href="https://www.rfc-editor.org/rfc/rfc8484" target="_blank" rel="noopener">RFC 8484</a> usa el formato binario de DNS, con el tipo <code>application/dns-message</code>. <code>Status</code> 0 es <code>NOERROR</code> y 3 es <code>NXDOMAIN</code>. <code>AD</code> encendido (<i>authenticated data</i>) indica que el resolvedor validó la cadena de DNSSEC de ese dominio. Quien mira tu red solo ve una conexión HTTPS al puerto 443 de ese resolvedor, pero el proveedor del resolvedor sí ve el nombre que preguntaste.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Jerarquía para delegar y caché para escalar: <b>el DNS responde miles de millones de consultas porque casi ninguna llega a la raíz</b>. Cada zona la administra su dueño, la delegación (un registro NS más su pegamento) une las zonas, y el resolvedor recorre el árbol una sola vez y recuerda cada respuesta durante su TTL. Eso hace rápido al DNS y lento cualquier cambio: el TTL es el tiempo que aceptas ver datos viejos. La falta de autenticación del DNS clásico permitió el ataque de Kaminsky; el puerto aleatorio lo encareció y DNSSEC lo cierra con firmas. Y DoT, DoH y DoQ ocultan el nombre del que mira el cable, pero no del resolvedor.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Por qué el archivo <code>HOSTS.TXT</code> dejó de funcionar y qué tres ideas del DNS lo reemplazan?</summary><p>Porque cada cambio había que repartirlo a todas las copias, un servidor recibía todo el tráfico y los nombres chocaban. Lo reemplazan un árbol de nombres, la delegación entre zonas y las cachés con TTL.</p></details><details><summary>¿Qué diferencia hay entre una consulta recursiva y una iterativa?</summary><p>En la recursiva, el cliente pide que le traigan la respuesta completa (portátil a resolvedor). En la iterativa, cada servidor responde con lo que sabe o con una referencia a quién preguntar, y el que pregunta sigue (resolvedor a raíz, <code>example.</code> y autoritativo).</p></details><details><summary>¿Para qué sirve el registro de pegamento?</summary><p>Para resolver la circularidad de un servidor de nombres cuyo nombre está dentro de la zona que atiende: la zona de arriba guarda su dirección junto al NS, y así se puede llegar a él sin preguntarle a él mismo.</p></details><details><summary>Con TTL de 300 s, ¿cuánto tardan, como máximo, todos los clientes en ver un cambio de dirección?</summary><p>Hasta 300 s (5 minutos): cada resolvedor guardó la respuesta en un momento distinto, y la mitad la ve en unos 2 minutos y medio. Si el TTL fuera de un día, hasta un día.</p></details><details><summary>¿Por qué hay trece nombres de raíz y más de mil servidores?</summary><p>Los trece nombres vienen de que la lista de direcciones debía caber en 512 bytes. Los muchos servidores salen de usar anycast: cada nombre se anuncia por BGP desde muchas sedes, y cada cliente llega a la más cercana.</p></details><details><summary>¿Qué agrega DNSSEC y qué no?</summary><p>Agrega firmas que prueban que la respuesta viene del dueño de la zona y no fue alterada. No cifra las consultas ni oculta quién pregunta; para eso están DoT, DoH y DoQ.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es EDNS Client Subnet (ECS) y qué problema de privacidad plantea cuando un resolvedor lo envía al autoritativo?<small>Pista: busca «EDNS Client Subnet <a href="https://www.rfc-editor.org/rfc/rfc7871" target="_blank" rel="noopener">RFC 7871</a> privacy».</small></li><li>¿Qué son los ataques de amplificación con DNS y qué son los límites de tasa de respuesta (RRL)?<small>Pista: busca «DNS amplification attack response rate limiting».</small></li><li>¿Qué son NSEC y NSEC3, y qué problema resuelven en DNSSEC?<small>Pista: busca «NSEC NSEC3 authenticated denial of existence».</small></li><li>¿Qué es la codificación 0x20 y cómo agrega entropía a una consulta?<small>Pista: busca «DNS 0x20 encoding case randomization».</small></li><li>¿Qué es la minimización de nombres de consulta (<i>QNAME minimisation</i>)?<small>Pista: busca «<a href="https://www.rfc-editor.org/rfc/rfc9156" target="_blank" rel="noopener">RFC 9156</a> QNAME minimisation».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://www.rfc-editor.org/rfc/rfc1034" target="_blank" rel="noopener">RFC 1034: conceptos y servicios del DNS <small>el diseño original de Mockapetris, en inglés</small></a><a class="vid" href="https://root-servers.org/" target="_blank" rel="noopener">Los servidores raíz, con su mapa de instancias <small>las organizaciones, los trece nombres y las sedes, en inglés</small></a><a class="vid" href="https://www.kb.cert.org/vuls/id/800113" target="_blank" rel="noopener">Una breve nota sobre el ataque de Kaminsky <small>el aviso de seguridad de 2008, en inglés</small></a><a class="vid" href="https://www.rfc-editor.org/rfc/rfc9364" target="_blank" rel="noopener">RFC 9364: DNSSEC (BCP 237) <small>el resumen oficial de las especificaciones de DNSSEC y su cadena de confianza, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="11-lab-1"]');
+const $=s=>raiz.querySelector(s);
+const NS='http://www.w3.org/2000/svg';
+const ZONA={
+  'chat.redes.example':{t:'A',v:'203.0.113.10',ttl:300},
+  'docs.redes.example':{t:'A',v:'203.0.113.12',ttl:3600},
+  'www.redes.example':{t:'CNAME',v:'chat.redes.example',ttl:300}
+};
+const NEG=60,TTLNS=172800;
+const SRV=[{n:'Portátil',x:60},{n:'Resolvedor',x:230},{n:'Raíz',x:400},{n:'example.',x:550},{n:'ns1.redes.example',x:690}];
+const LAT={raiz:15,ex:25,ns1:20,res:4};
+let cache=[],ult=null;
+function nf(x){return String(x).replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
+function get(k,t){return cache.find(e=>e.k===k&&e.t===t);}
+function poner(k,t,v,ttl){const e=get(k,t);if(e){e.v=v;e.ttl=ttl;}else cache.push({k:k,t:t,v:v,ttl:ttl});}
+function resolver(nom){
+  const msgs=[],ent=[];
+  msgs.push({de:0,a:1,txt:'¿A '+nom+'?'});
+  let tiempo=LAT.res,hit=false,rcode='';
+  const buscar=n=>{
+    let e=get(n,'A');if(e)return {ok:true,v:e.v,n:n};
+    e=get(n,'CNAME');if(e){const r=buscar(e.v);return r.ok?r:{ok:false,sigue:e.v};}
+    e=get(n,'NX');if(e)return {ok:true,nx:true};
+    return {ok:false};
+  };
+  let r=buscar(nom);
+  if(r.ok){
+    hit=true;
+    msgs.push({de:1,a:0,txt:r.nx?'NXDOMAIN (de caché)':'A '+r.v+' (de caché)'});
+    return {msgs:msgs,tiempo:tiempo,hit:true,res:r};
+  }
+  let objetivo=r.sigue||nom;
+  // qué servidor preguntar
+  let nivel=get('redes.example.','NS')?3:(get('example.','NS')?2:1);
+  const preg=(srv,lat,ns)=>{msgs.push({de:1,a:srv,txt:'¿'+objetivo+'?'});tiempo+=lat;};
+  if(nivel===1){
+    preg(2,LAT.raiz);msgs.push({de:2,a:1,txt:'NS example. + dirección'});poner('example.','NS','a.nic.example 192.0.2.70',TTLNS);nivel=2;
+  }
+  if(nivel===2){
+    preg(3,LAT.ex);msgs.push({de:3,a:1,txt:'NS redes.example. + dirección'});poner('redes.example.','NS','ns1.redes.example 203.0.113.53',TTLNS);nivel=3;
+  }
+  preg(4,LAT.ns1);
+  const z=ZONA[objetivo];
+  if(nom==='noexiste.redes.example'){
+    msgs.push({de:4,a:1,txt:'NXDOMAIN, TTL negativo '+NEG});poner(nom,'NX','no existe',NEG);
+    msgs.push({de:1,a:0,txt:'NXDOMAIN'});return {msgs:msgs,tiempo:tiempo,res:{nx:true}};
+  }
+  if(z.t==='CNAME'){
+    const t=ZONA[z.v];
+    msgs.push({de:4,a:1,txt:'CNAME '+z.v+' + A '+t.v});
+    poner(nom,'CNAME',z.v,z.ttl);poner(z.v,'A',t.v,t.ttl);
+    msgs.push({de:1,a:0,txt:'CNAME + A '+t.v});return {msgs:msgs,tiempo:tiempo,res:{ok:true,v:t.v}};
+  }
+  msgs.push({de:4,a:1,txt:'A '+z.v+', TTL '+nf(z.ttl)});poner(nom,'A',z.v,z.ttl);
+  msgs.push({de:1,a:0,txt:'A '+z.v+', TTL '+nf(z.ttl)});
+  return {msgs:msgs,tiempo:tiempo,res:{ok:true,v:z.v}};
+}
+function dibujar(){
+  const svg=$('#d11r-svg');svg.innerHTML='';
+  const el=(n,a,t)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!==undefined)e.textContent=t;return e;};
+  const m=ult?ult.msgs:[];
+  const alto=Math.max(260,90+m.length*34);
+  svg.setAttribute('viewBox','0 0 760 '+alto);
+  SRV.forEach(s=>{
+    svg.appendChild(el('text',{x:s.x,y:20,'text-anchor':'middle',class:'tit'},s.n));
+    svg.appendChild(el('line',{x1:s.x,y1:30,x2:s.x,y2:alto-10,class:'vida'}));
+  });
+  const COL=['var(--c-apl)','var(--c-tra)','var(--c-red)','var(--c-enl)','var(--c-fis)'];
+  m.forEach((x,i)=>{
+    const y=60+i*34,x1=SRV[x.de].x,x2=SRV[x.a].x,d=x2>x1?-4:4;
+    const col=x.de===1?COL[x.a]:COL[x.de];
+    svg.appendChild(el('line',{x1:x1,y1:y,x2:x2+d,y2:y,stroke:col,'stroke-width':2}));
+    svg.appendChild(el('path',{d:'M'+(x2+d)+' '+y+' l'+(x2>x1?-8:8)+' -4 l0 8z',fill:col}));
+    svg.appendChild(el('text',{x:(x1+x2)/2,y:y-6,'text-anchor':'middle'},(i+1)+' '+x.txt));
+  });
+  if(!m.length)svg.appendChild(el('text',{x:380,y:130,'text-anchor':'middle',class:'m'},'Pulsa «Consultar» para ver los mensajes'));
+}
+function tabla(){
+  let h='<tr><th>Nombre</th><th>Tipo</th><th>Valor</th><th>TTL restante</th></tr>';
+  if(!cache.length)h+='<tr><td colspan="4">Caché vacía</td></tr>';
+  cache.forEach(e=>{h+='<tr><td>'+e.k+'</td><td>'+(e.t==='NX'?'NXDOMAIN':e.t)+'</td><td>'+e.v+'</td><td>'+nf(e.ttl)+' s</td></tr>';});
+  $('#d11r-cache').innerHTML=h;
+}
+function leer(){
+  if(!ult){$('#d11r-out').innerHTML='<span>La caché del resolvedor está vacía: la primera consulta recorre toda la jerarquía.</span>';return;}
+  const n=ult.msgs.length;
+  let m='La última consulta usó <b>'+n+' mensajes</b> y tardó <b>'+ult.tiempo+' ms</b>. ';
+  if(ult.hit)m+='Se respondió desde la caché: el autoritativo ni se enteró. ';
+  else if(n===8)m+='La caché estaba vacía: raíz, example. y ns1, en ese orden. ';
+  else m+='El resolvedor ya conocía a ns1 y fue directo a preguntarle. ';
+  $('#d11r-out').innerHTML='<span>'+m+'</span>';
+}
+function pasar(s){cache.forEach(e=>{e.ttl-=s;});cache=cache.filter(e=>e.ttl>0);tabla();}
+$('#d11r-ir').addEventListener('click',()=>{ult=resolver($('#d11r-nom').value);dibujar();leer();tabla();});
+$('#d11r-t60').addEventListener('click',()=>{pasar(60);});
+$('#d11r-t300').addEventListener('click',()=>{pasar(300);});
+$('#d11r-vac').addEventListener('click',()=>{cache=[];ult=null;dibujar();leer();tabla();});
+dibujar();leer();tabla();
+})();
+</script>
+<script>
+(function(){
+const raiz=document.querySelector('[id="11-lab-2"]');
+const $=s=>raiz.querySelector(s);
+const NS='http://www.w3.org/2000/svg';
+let semilla=1;
+function rng(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const TTLS=[10,30,60,120,300,600,1800,3600,14400,86400];
+const ttlDe=v=>TTLS[v];
+function nf(x,d){const s=x.toFixed(d||0).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return s.join(',');}
+function dur(s){const r=s>=86400?nf(s/86400,1)+' días':s>=3600?nf(s/3600,1)+' h':s>=120?nf(s/60,1)+' min':nf(s,0)+' s';return r.replace(',0 ',' ');}
+function el(n,a,t){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!==undefined)e.textContent=t;return e;}
+function calc(){
+  const ttl=ttlDe(+$('#d11t-ttl').value),N=+$('#d11t-n').value;
+  $('#d11t-ttl-o').textContent=nf(ttl)+' s ('+dur(ttl)+')';$('#d11t-n-o').textContent=N;
+  const r=rng(semilla),rest=[];
+  for(let i=0;i<N;i++)rest.push(r()*ttl);
+  rest.sort((a,b)=>a-b);
+  const q=p=>rest[Math.min(N-1,Math.ceil(p*N)-1)];
+  const svg=$('#d11t-svg');svg.innerHTML='';
+  const X0=60,AN=670,Y0=20,AL=220,K=AN/ttl;
+  svg.appendChild(el('line',{x1:X0,y1:Y0+AL,x2:X0+AN,y2:Y0+AL,class:'eje'}));
+  svg.appendChild(el('line',{x1:X0,y1:Y0,x2:X0,y2:Y0+AL,class:'eje'}));
+  [0,.5,1].forEach(f=>{svg.appendChild(el('text',{x:X0-8,y:Y0+AL-f*AL+4,'text-anchor':'end',class:'m'},Math.round(f*100)+' %'));});
+  [0,.25,.5,.75,1].forEach(f=>{svg.appendChild(el('text',{x:X0+f*AN,y:Y0+AL+16,'text-anchor':'middle',class:'m'},dur(f*ttl)));});
+  let d='M'+X0+' '+(Y0+AL);
+  rest.forEach((t,i)=>{d+=' L'+(X0+t*K)+' '+(Y0+AL-i/N*AL)+' L'+(X0+t*K)+' '+(Y0+AL-(i+1)/N*AL);});
+  d+=' L'+(X0+AN)+' '+Y0;
+  svg.appendChild(el('path',{d:d,class:'curva'}));
+  svg.appendChild(el('text',{x:X0+AN/2,y:Y0+AL+38,'text-anchor':'middle'},'tiempo desde el cambio (t = 0)'));
+  if(ttl>300){const x=X0+300*K;svg.appendChild(el('line',{x1:x,y1:Y0,x2:x,y2:Y0+AL,class:'marca'}));svg.appendChild(el('text',{x:x+4,y:Y0+14},'5 min'));}
+  const media=rest.reduce((a,b)=>a+b,0)/N;
+  let m='Con TTL de <b>'+dur(ttl)+'</b>: la mitad de los resolvedores ve la dirección nueva a los <b>'+dur(q(.5))+'</b>, el 95 % a los <b>'+dur(q(.95))+'</b> y el último a los <b>'+dur(rest[N-1])+'</b> (nunca más que el TTL). Espera media: '+dur(media)+'. El autoritativo recibe unas <b>'+nf(N/ttl,N/ttl<1?3:1)+'</b> consultas por segundo de estos '+N+' resolvedores. ';
+  if(ttl>=3600)m+='Para un cambio planeado, baja el TTL a 300 s con al menos '+dur(ttl)+' de antelación (lo que duraba el viejo) y súbelo de nuevo después. ';
+  else if(ttl<=60)m+='Un TTL tan corto casi elimina la espera, pero multiplica las consultas al autoritativo y hace más lenta cada primera visita. ';
+  else m+='Con '+dur(ttl)+(ttl===300?', como el registro del chat,':'')+' todos ven el cambio en '+dur(ttl)+' como máximo. ';
+  m+='Los resolvedores y programas que ignoran el TTL (algunos lo estiran) retrasarían más. ';
+  $('#d11t-out').innerHTML='<span>'+m+'</span>';
+  raiz.querySelectorAll('[data-ttl]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.ttl===ttl)));
+}
+raiz.querySelectorAll('[data-ttl]').forEach(b=>b.addEventListener('click',()=>{$('#d11t-ttl').value=TTLS.indexOf(+b.dataset.ttl);calc();}));
+['#d11t-ttl','#d11t-n'].forEach(id=>$(id).addEventListener('input',calc));
+$('#d11t-sem').addEventListener('click',()=>{semilla++;calc();});
+calc();
+})();
+</script>
+</body>
+</html>
