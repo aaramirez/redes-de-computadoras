@@ -1,0 +1,37 @@
+# Redes de computadoras
+
+> Internet por dentro, a nivel universitario: *sockets*, Ethernet, IP, enrutamiento con Dijkstra, Bellman-Ford y BGP, TCP y el control de congestión, QUIC, DNS, NAT y redes definidas por software, con simuladores de paquetes y prácticas con herramientas públicas.
+
+Curso visual e interactivo de Alexander A. Ramírez M., con licencia CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/deed.es). Sitio: https://aaramirez.github.io/redes-de-computadoras/
+
+Cada página tiene su versión en Markdown (el mismo nombre con .md). El curso entero en un solo archivo: https://aaramirez.github.io/redes-de-computadoras/curso-completo.md
+
+## Tabla de contenido
+
+- [Tabla de contenido](https://aaramirez.github.io/redes-de-computadoras/temario.md)
+
+## Parte 1 · Hablar por la red
+
+- [01. Un chat con un socket](https://aaramirez.github.io/redes-de-computadoras/01-un-chat-con-un-socket.md)
+- [02. Capas y medidas](https://aaramirez.github.io/redes-de-computadoras/02-capas-y-medidas.md)
+
+## Parte 2 · De un enlace a Internet
+
+- [03. Enlace y Ethernet](https://aaramirez.github.io/redes-de-computadoras/03-enlace-y-ethernet.md)
+- [04. IP y direccionamiento](https://aaramirez.github.io/redes-de-computadoras/04-ip-y-direccionamiento.md)
+- [05. Enrutamiento dentro de una red](https://aaramirez.github.io/redes-de-computadoras/05-enrutamiento-intradominio.md)
+- [06. BGP](https://aaramirez.github.io/redes-de-computadoras/06-bgp.md)
+
+## Parte 3 · Transporte
+
+- [07. Transporte confiable](https://aaramirez.github.io/redes-de-computadoras/07-transporte-confiable.md)
+- [08. TCP](https://aaramirez.github.io/redes-de-computadoras/08-tcp.md)
+- [09. Control de congestión](https://aaramirez.github.io/redes-de-computadoras/09-control-de-congestion.md)
+- [10. QUIC y HTTP por debajo](https://aaramirez.github.io/redes-de-computadoras/10-quic-y-http-por-debajo.md)
+
+## Parte 4 · Los servicios y la red programable
+
+- [11. DNS a fondo](https://aaramirez.github.io/redes-de-computadoras/11-dns-a-fondo.md)
+- [12. NAT y par a par](https://aaramirez.github.io/redes-de-computadoras/12-nat-y-par-a-par.md)
+- [13. El router y la red programable](https://aaramirez.github.io/redes-de-computadoras/13-el-router-y-la-red-programable.md)
+- [14. Medir la red](https://aaramirez.github.io/redes-de-computadoras/14-medir-la-red.md)
